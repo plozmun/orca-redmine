@@ -1,6 +1,6 @@
-// Follow-ups: what the plugin remembers when an agent working on a linked task finishes or blocks,
-// and when a linked worktree workspace is removed. Pure logic, shared by the worker and the panel;
-// no Orca imports. The worker owns the store, the panel only reads it and asks it to dismiss one.
+// Follow-ups: what the plugin remembers when an agent working on a linked task finishes or needs
+// input, and when a linked worktree workspace is removed. Pure logic, shared by the worker and the
+// panel; no Orca imports. The worker owns the store, the panel only reads it and asks it to dismiss one.
 
 /** Worker storage key for the list of pending follow-ups. */
 export const FOLLOWUPS_KEY = 'followups'
@@ -42,7 +42,8 @@ export interface AgentStatusEvent {
 
 /** What one agent event means for follow-ups and notifications. */
 export interface AgentTransition {
-  transition: 'done' | 'blocked'
+  /** `needsInput` covers both `blocked` and `waiting`, which Orca reports alike. */
+  transition: 'done' | 'needsInput'
   /** Only for `done`. */
   outcome?: AgentOutcome
   /** Only for `done`, when a working start was seen. */
@@ -61,7 +62,9 @@ export function roundHours(ms: number): number {
 
 /**
  * Watches one agent's events, per pane: keeps the first `working` time and reports the transitions
- * into `done` and `blocked` once. Main agent only (`mainAgent` when present, else `state`).
+ * into `done` and into needing the person once. Main agent only (`mainAgent` when present, else
+ * `state`). Orca reports `blocked` and `waiting` for the same situation, so both are normalized:
+ * alternating between them is not a new transition.
  */
 export class AgentRunTracker {
   private workingSince = new Map<string, number>()
@@ -70,16 +73,17 @@ export class AgentRunTracker {
   observe(event: AgentStatusEvent): AgentTransition | null {
     const main = event.mainAgent
     const state = main?.state ?? event.state
+    const normalized = state === 'waiting' ? 'blocked' : state
     const previous = this.lastState.get(event.paneKey)
-    this.lastState.set(event.paneKey, state)
+    this.lastState.set(event.paneKey, normalized)
 
-    if (state === 'working') {
+    if (normalized === 'working') {
       if (previous !== 'working' || !this.workingSince.has(event.paneKey)) {
         this.workingSince.set(event.paneKey, event.receivedAt)
       }
       return null
     }
-    if (state === 'done' && previous !== 'done') {
+    if (normalized === 'done' && previous !== 'done') {
       const since = this.workingSince.get(event.paneKey)
       this.workingSince.delete(event.paneKey)
       return {
@@ -88,7 +92,7 @@ export class AgentRunTracker {
         ...(since === undefined ? {} : { hours: roundHours(event.receivedAt - since) })
       }
     }
-    if (state === 'blocked' && previous !== 'blocked') return { transition: 'blocked' }
+    if (normalized === 'blocked' && previous !== 'blocked') return { transition: 'needsInput' }
     return null
   }
 }
@@ -171,7 +175,7 @@ export function asAgentNotification(value: unknown): AgentNotification {
   return value === 'done' || value === 'doneAndBlocked' ? value : 'off'
 }
 
-export function shouldNotify(mode: AgentNotification, transition: 'done' | 'blocked'): boolean {
+export function shouldNotify(mode: AgentNotification, transition: 'done' | 'needsInput'): boolean {
   if (mode === 'off') return false
   return transition === 'done' || mode === 'doneAndBlocked'
 }

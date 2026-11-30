@@ -16,7 +16,7 @@ orca plugin shot . --scenario detail   # PNG of a scenario, for checking UI chan
 orca plugin dev watch . --check        # hot-reload into a running Orca (asks to approve)
 ```
 
-Run `validate`, `test` and `check` before considering a change done. `npx tsc -p .` needs `orca plugin types` to have written `.orca/types/`; with some Orca versions that step fails, so do not rely on it.
+Run `validate`, `test` and `check` before considering a change done. `npx tsc -p .` needs `orca plugin types` to have written `.orca/types/`; that works on Orca 1.4.283 but has failed on some versions, so do not rely on it.
 
 Authoritative plugin docs: `orca skills get orca-plugin-authoring --references`, or `docs/reference/plugin-*.md` in github.com/stablyai/orca. Check the `Since` column there before using a manifest field, hook or host method, and raise `engines.orca` to the highest `Since` you use.
 

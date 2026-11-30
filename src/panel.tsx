@@ -2006,7 +2006,8 @@ const AGENT_ROW_LABEL: Record<TaskAgent['state'], MessageKey> = {
 const AGENT_ROW_TONE: Record<TaskAgent['state'], 'neutral' | 'warning' | 'success'> = {
   working: 'neutral',
   blocked: 'warning',
-  waiting: 'neutral',
+  // Orca reports `blocked` and `waiting` for the same situation: the agent needs the person.
+  waiting: 'warning',
   done: 'success'
 }
 

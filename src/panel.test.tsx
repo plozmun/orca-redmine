@@ -927,7 +927,8 @@ test('the detail lists the agents of the task’s linked workspaces and shows on
           name: '4077-checkout',
           agents: [
             { terminalId: 't1', title: 'Claude Code', agent: 'claude', state: 'working', stateStartedAt: Date.now() - 300_000 },
-            { terminalId: 't2', title: 'Codex', agent: 'codex', state: 'blocked', stateStartedAt: Date.now() }
+            { terminalId: 't2', title: 'Codex', agent: 'codex', state: 'blocked', stateStartedAt: Date.now() },
+            { terminalId: 't3', title: 'Codex', agent: 'codex', state: 'waiting', stateStartedAt: Date.now() }
           ]
         },
         {
@@ -951,9 +952,12 @@ test('the detail lists the agents of the task’s linked workspaces and shows on
   assert.ok(drawn(view, '4077-checkout'), 'workspace name missing')
   assert.ok(drawn(view, 'Claude Code'), 'agent title missing')
   assert.ok(drawn(view, 'Needs input'), 'agent state missing')
+  const waiting = view.find({ text: 'Waiting for you' })
+  assert.ok(waiting, 'waiting agent state missing')
+  assert.equal(waiting.props.tone, 'warning', 'waiting should use the warning tone')
   assert.ok(drawn(view, '4077-api') && drawn(view, 'Done'))
-  // Only the two agents with a terminal offer "Show".
-  assert.equal(view.findAll({ text: 'Show' }).length, 2)
+  // Only the three agents with a terminal offer "Show".
+  assert.equal(view.findAll({ text: 'Show' }).length, 3)
 
   await view.press({ text: 'Show' })
   assert.deepEqual(shown, [{ terminalId: 't1' }])

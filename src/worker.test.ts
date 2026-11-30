@@ -1085,7 +1085,7 @@ test('the prompt pointer omits the URL when Orca has no Redmine URL yet', async 
 const followupsOf = (host: ReturnType<typeof mockHost>): Followup[] =>
   ((host.data().storage.followups as Followup[] | undefined) ?? [])
 
-function agentEvent(workspaceId: string | null, state: 'working' | 'blocked' | 'done', receivedAt: number, outcome?: 'success' | 'failure' | 'cancellation' | 'unconfirmed') {
+function agentEvent(workspaceId: string | null, state: 'working' | 'blocked' | 'waiting' | 'done', receivedAt: number, outcome?: 'success' | 'failure' | 'cancellation' | 'unconfirmed') {
   return {
     workspaceId,
     paneKey: 'pane-1',
@@ -1210,6 +1210,19 @@ test('the notification is off by default and names the task when enabled', async
 
   // done alone does not notify for a blocked agent.
   w = await run({ agentNotification: 'done' }, agentEvent('identity:wt-4077-checkout', 'blocked', 2_000))
+  assert.deepEqual(w.host.callsOf('notifications.show'), [])
+  await w.worker.deactivate()
+
+  // `waiting` means the same thing as `blocked`: notify, and still no follow-up.
+  w = await run({ agentNotification: 'doneAndBlocked' }, agentEvent('identity:wt-4077-checkout', 'waiting', 2_000))
+  const waiting = w.host.callsOf('notifications.show') as { title: string }[]
+  assert.equal(waiting.length, 1)
+  assert.equal(waiting[0].title, 'Agent on #4077 needs input: Checkout with saved cards')
+  assert.deepEqual(followupsOf(w.host), [])
+  await w.worker.deactivate()
+
+  // done alone does not notify for a waiting agent either.
+  w = await run({ agentNotification: 'done' }, agentEvent('identity:wt-4077-checkout', 'waiting', 2_000))
   assert.deepEqual(w.host.callsOf('notifications.show'), [])
   await w.worker.deactivate()
 })

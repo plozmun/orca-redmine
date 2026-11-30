@@ -56,12 +56,15 @@ test('reports done once, with the time since the agent started working', () => {
   assert.equal(tracker.observe(event('done', start + 71 * MINUTE, { mainAgent: { state: 'done', outcome: 'success', stateStartedAt: start } })), null)
 })
 
-test('the main agent decides, and waiting is not a finish', () => {
+test('the main agent decides, and waiting needs the person but is not a finish', () => {
   const tracker = new AgentRunTracker()
   const start = 5_000
   assert.equal(tracker.observe(event('working', start)), null)
   // The pane says working again, but the main agent is waiting.
-  assert.equal(tracker.observe(event('working', start + MINUTE, { mainAgent: { state: 'waiting', stateStartedAt: start + MINUTE } })), null)
+  assert.deepEqual(tracker.observe(event('working', start + MINUTE, { mainAgent: { state: 'waiting', stateStartedAt: start + MINUTE } })), {
+    transition: 'needsInput'
+  })
+  // Waiting is not a finish: the main agent finishing later still records the done transition.
   assert.deepEqual(tracker.observe(event('waiting', start + 2 * MINUTE, { mainAgent: { state: 'done', outcome: 'failure', stateStartedAt: start } })), {
     transition: 'done',
     outcome: 'failure',
@@ -77,14 +80,29 @@ test('a finish seen without its start has no hours', () => {
   })
 })
 
-test('blocked is reported once and carries no hours', () => {
+test('needing the person is reported once and carries no hours', () => {
   const tracker = new AgentRunTracker()
   assert.equal(tracker.observe(event('working', 1_000)), null)
-  assert.deepEqual(tracker.observe(event('blocked', 2_000)), { transition: 'blocked' })
+  assert.deepEqual(tracker.observe(event('blocked', 2_000)), { transition: 'needsInput' })
   assert.equal(tracker.observe(event('blocked', 3_000)), null)
   // Back to working, then done: the working clock restarted.
   assert.equal(tracker.observe(event('working', 4_000)), null)
   assert.deepEqual(tracker.observe(event('done', 4_000 + 30 * MINUTE)), { transition: 'done', hours: 0.5 })
+})
+
+test('waiting needs the person too, and alternating with blocked is one transition', () => {
+  const tracker = new AgentRunTracker()
+  assert.equal(tracker.observe(event('working', 1_000)), null)
+  // Codex reports waiting while it waits on folder trust.
+  assert.deepEqual(tracker.observe(event('waiting', 2_000)), { transition: 'needsInput' })
+  // Neither another waiting nor blocked after it is a new request for the person.
+  assert.equal(tracker.observe(event('waiting', 3_000)), null)
+  assert.equal(tracker.observe(event('blocked', 4_000)), null)
+  // A real new working start, then waiting again, does report.
+  assert.equal(tracker.observe(event('working', 5_000)), null)
+  assert.deepEqual(tracker.observe(event('waiting', 6_000)), { transition: 'needsInput' })
+  // Waiting is not a finish, and the working clock still runs.
+  assert.deepEqual(tracker.observe(event('done', 7_000)), { transition: 'done', hours: 0.25 })
 })
 
 test('a newer follow-up for the same task and kind replaces the pending one', () => {
@@ -126,17 +144,17 @@ test('stored values are read defensively', () => {
   assert.equal(FOLLOWUPS_KEY, 'followups')
 })
 
-test('the notification setting is off by default and doneAndBlocked includes blocked', () => {
+test('the notification setting is off by default and doneAndBlocked includes needing the person', () => {
   assert.equal(asAgentNotification(undefined), 'off')
   assert.equal(asAgentNotification('nope'), 'off')
   assert.equal(asAgentNotification('done'), 'done')
   assert.equal(asAgentNotification('doneAndBlocked'), 'doneAndBlocked')
   assert.equal(shouldNotify('off', 'done'), false)
-  assert.equal(shouldNotify('off', 'blocked'), false)
+  assert.equal(shouldNotify('off', 'needsInput'), false)
   assert.equal(shouldNotify('done', 'done'), true)
-  assert.equal(shouldNotify('done', 'blocked'), false)
+  assert.equal(shouldNotify('done', 'needsInput'), false)
   assert.equal(shouldNotify('doneAndBlocked', 'done'), true)
-  assert.equal(shouldNotify('doneAndBlocked', 'blocked'), true)
+  assert.equal(shouldNotify('doneAndBlocked', 'needsInput'), true)
 })
 
 test('a follow-up keeps the workspace, agent and session when known; old ones stay valid', () => {

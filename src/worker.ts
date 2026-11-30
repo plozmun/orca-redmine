@@ -184,15 +184,15 @@ function statusBarTooltip(locale: string, counts: OpenCounts): string {
   return parts.join(' · ')
 }
 
+/** How long the list header reuses the last count before asking Redmine again. */
+const COUNTS_MAX_AGE_MS = 60_000
+
 /**
  * Updates the `open-tasks` status bar item: the number of my open tasks, the tone of what needs
  * attention and a tooltip saying why. Hidden when the item is turned off or there is no saved
  * connection; a failed refresh shows the reason instead of a stale count. Never throws, and a
  * missing status bar (the web client) only logs: no panel request may fail for it.
  */
-/** How long the list header reuses the last count before asking Redmine again. */
-const COUNTS_MAX_AGE_MS = 60_000
-
 async function refreshStatusBar(orca: OrcaWorkerApi, onCounts: (counts: OpenCounts) => void): Promise<void> {
   const locale = systemLocale()
   let update: { text?: string; tone?: 'neutral' | 'warning' | 'danger'; tooltip?: string; visible: boolean }
@@ -850,8 +850,8 @@ export default function activate(orca: OrcaWorkerApi): void {
       const info = await workspaceInfoFor(orca, workspaceId, key)
       await rememberWorkspaceIds(orca, key, [event.workspaceId, workspaceId, info.path])
       const mode = asAgentNotification(await orca.settings.get(AGENT_NOTIFICATION_SETTING))
-      if (change.transition === 'blocked') {
-        if (shouldNotify(mode, 'blocked')) await notifyAgent(orca, 'blocked', linked)
+      if (change.transition === 'needsInput') {
+        if (shouldNotify(mode, 'needsInput')) await notifyAgent(orca, 'needsInput', linked)
         return
       }
       // A cancellation, supersede or interruption means the person stopped it and is looking.

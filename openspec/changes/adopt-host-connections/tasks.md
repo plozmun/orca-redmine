@@ -6,7 +6,7 @@
 
 ## 2. Gate
 
-- [ ] 2.1 Watch Orca releases for `contributes.connections` with a `Since` version and API-key support; record version and link here
+- [ ] 2.1 Watch Orca releases for `contributes.connections` with a `Since` version and API-key support; record version and link here. Checked 1.4.283 (2026-11-30): still reserved.
 - [ ] 2.2 Rewrite design.md and tasks against the published format; re-validate with `openspec validate adopt-host-connections`
 
 ## 3. Implementation (refine after 2.2)

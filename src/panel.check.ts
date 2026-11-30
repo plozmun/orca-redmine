@@ -173,6 +173,13 @@ export default defineCheck({
                 agent: 'codex',
                 state: 'blocked' as const,
                 stateStartedAt: Date.parse('2026-11-03T07:20:00Z')
+              },
+              {
+                terminalId: 't3',
+                title: 'Codex',
+                agent: 'codex',
+                state: 'waiting' as const,
+                stateStartedAt: Date.parse('2026-11-03T07:25:00Z')
               }
             ]
           },

@@ -26,7 +26,7 @@ It runs a worker with your user's access (see [Permissions](#permissions)), so O
 - **Record the start in Redmine** (optional, off by default): a comment naming the workspace and branch, and optionally a move from the first open status (New) to the next one.
 - **Follow-ups after agent work**: when the main agent of a workspace linked to a task finishes (success, failure or Orca could not tell), or when a linked worktree is removed, a follow-up appears at the top of the task list. One click opens the task, comments, changes status, logs time (pre-filled with the agent's working time, rounded to 0.25 h) or dismisses it. **Nothing is written to Redmine without that click**, and follow-ups survive closing the panel and restarting Orca.
 - **Resume a finished agent**: an "agent finished" follow-up that knows the workspace, agent kind and session offers **Resume agent**, which resumes that conversation in a new terminal of its workspace. When Orca says the session is already open, the panel says so and shows that terminal. The follow-up stays, and resuming writes nothing to Redmine.
-- **Optional notification** (off by default): a desktop notification when an agent on a linked task finishes (`done`) or also when it needs input (`doneAndBlocked`). It names the task number and subject only, never the description or comments.
+- **Optional notification** (off by default): a desktop notification when an agent on a linked task finishes (`done`) or also when it needs input (`doneAndBlocked`; Orca reports that as `blocked` or `waiting`). It names the task number and subject only, never the description or comments.
 - **Launch agent → New workspace**: from a task, create a worktree and start an agent with the task context, then assign the task to the new workspace — like Orca does for GitHub, GitLab, Jira and Linear. It goes through Orca's host API (`workspace.create`), so it works for local and SSH projects, runs the project's setup and Orca's hooks, and needs no `orca` CLI.
 - **Go to workspace**: from a task linked to another workspace, or from an "agent finished" follow-up, show that workspace in one press (`workspace.open`).
 - **Launch agent → This workspace**: starts the chosen agent in a new terminal of the current workspace with the same instructions and context, and assigns the task to it when it has none. If the prompt would exceed Orca's 4,096-character limit, the context goes in the file *Send to terminal* uses and the prompt points to it.
@@ -34,7 +34,7 @@ It runs a worker with your user's access (see [Permissions](#permissions)), so O
 - **Works without redmine-cli**: agents get the task text from the plugin. When the [`redmine` CLI](#redmine-cli) is installed, the prompt also tells the agent it can use it to update the task; when it is not, the panel suggests installing it.
 - **Command palette**: `Redmine: my open tasks`.
 - **Agent state in the list** (Orca with host API 1.7 or later): a task whose linked workspace has an agent working, waiting for permission, or done and not yet looked at shows it in its row, kept current while the panel is open.
-- **Agents of a task**: the task detail lists, per workspace linked to it (up to five, newest links first), the agents Orca reports there with their kind, terminal title, state (working, needs input, waiting, done) and how long they have been in it. The list stays current while the detail is open. **Show** focuses an agent's terminal, and so its workspace, when Orca offers `terminal.focus` and you approved `workspace:write`.
+- **Agents of a task**: the task detail lists, per workspace linked to it (up to five, newest links first), the agents Orca reports there with their kind, terminal title, state (working, needs input, waiting for you, done) and how long they have been in it. Orca reports both `blocked` and `waiting` when the agent needs the person, so both show the warning tone; `waiting` is not treated as a finish. The list stays current while the detail is open. **Show** focuses an agent's terminal, and so its workspace, when Orca offers `terminal.focus` and you approved `workspace:write`.
 - **Status bar count**: the number of open tasks assigned to you, beside a flag, with the Redmine panel one press away. Amber when one is overdue, red when one has an urgent or immediate priority; hover for the counts. It refreshes every few minutes, right after the panel changes a task, and is hidden while Redmine is not connected or you turn it off in Settings. The worker therefore runs for as long as the plugin is enabled.
 - **Rename the workspace after its task** (Orca with host API 1.5 or later): when the focused workspace is linked to the open task, its detail offers *Rename workspace*, which gives it the task's name (`4077 Checkout with saved cards`, from the [template](#settings)). It keeps the task number first, so the link and the task detection survive the rename. Only that click renames anything.
 - **English and Spanish UI**, following Orca's language.
@@ -45,6 +45,10 @@ It runs a worker with your user's access (see [Permissions](#permissions)), so O
 2. In a workspace, pick the Redmine project for its Orca project.
 3. Open a task and either **assign it to this workspace**, **launch an agent in a new workspace** for it, or **launch an agent here** to work in the workspace you are in.
 4. When done: change the status, log the time, and leave a comment with the PR/MR link.
+
+### Private certificate authorities
+
+The worker calls Redmine from Node, which trusts its bundled CA list by default. For a Redmine server with an internal or self-signed certificate, launch Orca with `NODE_EXTRA_CA_CERTS=/path/to/ca.pem` (or set `NODE_USE_SYSTEM_CA=1` to use the operating system's store). Orca 1.4.280 or newer forwards `NODE_EXTRA_CA_CERTS`, `NODE_USE_SYSTEM_CA`, `SSL_CERT_FILE` and `SSL_CERT_DIR` from its launch environment to plugin workers. The plugin has no switch that disables TLS verification.
 
 ## Layout
 
@@ -166,7 +170,7 @@ The prompt follows the same rule as *Launch agent here*: when it would exceed Or
 | `settings:own`   | Redmine URL and page size (editable in Settings)           |
 | `secrets:own`    | API key, encrypted in the OS keychain                      |
 | `workspace:read` | Name, branch and terminals of the focused workspace        |
-| `agent:read`     | Notice when an agent in a linked workspace finishes or blocks |
+| `agent:read`     | Notice when an agent in a linked workspace finishes or needs input |
 | `terminal:send`  | Type the task prompt into the chosen terminal              |
 | `notifications:show` | Desktop notification when an agent finishes (off by default) |
 | `agent:launch`   | Start an agent in a new terminal of the current workspace, or in a new one (`workspace.create` with an agent) |
@@ -182,7 +186,7 @@ Hooks and events (Orca waits only for the hook, at most 2 s, and carries on if i
 | `workspace.created` event  | Link the new worktree to the task it names; optional comment/status    |
 | `agent.launch.before`      | Add `REDMINE_ISSUE` for an agent started in a linked workspace (link store only, no network) |
 | `agent.prompt.before`      | Optional pointer line in launch prompts (`promptPointer`, off by default) |
-| `agent.status.changed` event | Record a follow-up when the main agent of a linked task finishes      |
+| `agent.status.changed` event | Record a follow-up when the main agent of a linked task finishes; notify when it needs input (`blocked` or `waiting`) |
 | `workspace.removed` event  | Delete the link of a removed worktree and offer to close the task      |
 
 Environment variables are fixed when the agent starts: re-linking the workspace does not change a running agent's `REDMINE_ISSUE`, and no other variable is added. The launch hook reads only the plugin's link store, so a Redmine that is down never delays a start.
@@ -202,7 +206,7 @@ orca plugin open local.redmine-tasks --panel redmine   # a dev folder loads as l
 ```
 
 Official guide: `orca skills get orca-plugin-authoring` (and `--references`).
-Note: with Orca 1.4.246, `orca plugin types` fails because the installed app lacks the `.d.ts` files, so `npx tsc -p .` does not work until that is fixed. Tests and `check` work.
+Note: `orca plugin types .` writes `.orca/types/` and works on Orca 1.4.283 (it failed on 1.4.246). `npx tsc -p .` still needs TypeScript installed and there is no `package.json`, so `orca plugin test .` and `orca plugin check .` are the checks to run.
 
 ## Ideas
 

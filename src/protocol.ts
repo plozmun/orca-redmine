@@ -3,7 +3,7 @@
 // panel translates them with src/i18n; `*Detail` fields carry untranslated detail.
 import type { CommentsMode } from './launch'
 import type { Followup } from './followups'
-import type { AgentState, LocatedWorkspace } from './orca-workspaces'
+import type { LocatedWorkspace, TaskAgentBadge } from './orca-workspaces'
 import type { IssueDetail, IssueStatus, IssueSummary, OpenCounts, Project, TimeEntry } from './redmine'
 
 export interface ConnectionStatus {
@@ -49,8 +49,11 @@ declare module 'orca' {
     'redmine.counts': { output: OpenCounts }
     /** The current user's time entries on a task. */
     'redmine.timeEntries': { input: { id: number }; output: TimeEntry[] }
-    /** Agent state of linked tasks, by task number: working, waiting for permission, or done and unseen. */
-    'redmine.agentStates': { output: Record<string, AgentState> }
+    /**
+     * Agent of linked tasks, by task number: working, waiting for permission, or done and unseen,
+     * with its kind and since when when Orca lists the workspace's agents.
+     */
+    'redmine.agentStates': { output: Record<string, TaskAgentBadge> }
     /** Orca projects (repositories) a workspace can be created in. */
     'redmine.orcaProjects': { output: { id: string; name: string }[] }
     /** Creates a new workspace for the task and, when asked, launches an agent with its context. */

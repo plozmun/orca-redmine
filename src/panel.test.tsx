@@ -839,23 +839,33 @@ test('the panel shows a follow-up the worker records while it is open, without c
 })
 
 test('a task whose linked workspace has an agent at work shows it, and changes are picked up', async () => {
-  let states: Record<string, string> = { '4077': 'working' }
+  let states: Record<string, unknown> = { '4077': { state: 'working', agent: 'claude', since: Date.now() - 60_000 } }
   const view = await mount(panel, {
     host: connectedHost([], { 'redmine.agentStates': (() => states) as never }),
     locale: 'en'
   })
-  assert.ok(view.find({ text: 'Agent working' }))
-  states = { '4077': 'done' }
+  assert.ok(view.find({ label: 'Agent working' }), 'the spinner names the state')
+  assert.ok(view.find({ text: 'claude' }))
+  states = { '4077': { state: 'permission', agent: 'opencode', since: null } }
   await view.emit('agent.status.changed', {
     workspaceId: 'identity:wt-1',
     paneKey: 'p1',
-    state: 'done',
+    state: 'blocked',
     receivedAt: Date.now()
   })
   await new Promise((resolve) => setTimeout(resolve, 1600))
   await view.settled()
-  assert.ok(view.find({ text: 'Agent done' }))
-  assert.equal(view.find({ text: 'Agent working' }), null)
+  assert.ok(view.find({ text: 'opencode' }))
+  assert.ok(view.find({ text: 'Needs input' }))
+  assert.equal(view.find({ label: 'Agent working' }), null)
+  assert.equal(view.find({ text: 'claude' }), null)
+  // An Orca that does not name the agent: a generic name.
+  states = { '4077': { state: 'done', agent: null, since: null } }
+  await view.emit('agent.status.changed', { workspaceId: 'identity:wt-1', paneKey: 'p1', state: 'done', receivedAt: Date.now() })
+  await new Promise((resolve) => setTimeout(resolve, 1600))
+  await view.settled()
+  assert.ok(view.find({ text: 'Agent' }))
+  assert.ok(view.find({ text: 'Done' }))
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

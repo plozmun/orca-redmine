@@ -1,6 +1,7 @@
 import { assert, test } from 'orca/testing'
 import {
-  agentStatesFor,
+  agentBadgeFor,
+  agentSourcesFor,
   describeWorktree,
   findWorkspaceId,
   findWorkspaceRow,
@@ -147,8 +148,29 @@ test('agent states: what needs the person wins, and done only until it is seen',
     { ...rows17[1], status: { state: 'permission', unread: true } },
     { ...rows17[2], status: { state: 'done', unread: true } }
   ]
-  assert.deepEqual(agentStatesFor(withStatus, links), { '4077': 'permission', '4081': 'done' })
+  assert.deepEqual(agentSourcesFor(withStatus, links), {
+    '4077': { state: 'permission', workspaceId: rows17[1].id },
+    '4081': { state: 'done', workspaceId: rows17[2].id }
+  })
   const seen: HostWorkspaceRow[] = [{ ...rows17[2], status: { state: 'done', unread: false } }, { ...rows17[0], status: { state: 'inactive', unread: false } }]
-  assert.deepEqual(agentStatesFor(seen, links), {})
-  assert.deepEqual(agentStatesFor([{ ...rows17[0], status: { state: 'working', unread: false } }], {}), {})
+  assert.deepEqual(agentSourcesFor(seen, links), {})
+  assert.deepEqual(agentSourcesFor([{ ...rows17[0], status: { state: 'working', unread: false } }], {}), {})
+})
+
+test('agent badge: the agent in the workspace state, newest first, with its kind and time', () => {
+  const agents = [
+    { agent: 'codex', state: 'done' as const, stateStartedAt: 10 },
+    { agent: 'claude', state: 'working' as const, stateStartedAt: 20 },
+    { agent: 'opencode', state: 'working' as const, stateStartedAt: 30 },
+    { agent: 'gemini', state: 'waiting' as const, stateStartedAt: 5 }
+  ]
+  assert.deepEqual(agentBadgeFor('working', agents), { state: 'working', agent: 'opencode', since: 30 })
+  // `blocked` and `waiting` are the workspace's `permission`.
+  assert.deepEqual(agentBadgeFor('permission', agents), { state: 'permission', agent: 'gemini', since: 5 })
+  assert.deepEqual(agentBadgeFor('done', agents), { state: 'done', agent: 'codex', since: 10 })
+  // No agent in that state: the one that most needs the person, without a time that is not the state's.
+  assert.deepEqual(agentBadgeFor('done', agents.slice(1)), { state: 'done', agent: 'gemini', since: null })
+  // An Orca without `agents.list`, or none listed: only the state.
+  assert.deepEqual(agentBadgeFor('working', null), { state: 'working', agent: null, since: null })
+  assert.deepEqual(agentBadgeFor('working', []), { state: 'working', agent: null, since: null })
 })

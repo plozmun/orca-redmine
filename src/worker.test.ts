@@ -724,9 +724,35 @@ test('agent states of linked tasks come from workspace.list with status', async 
     }
   })
   const worker = await mountWorker(main, { host })
-  assert.deepEqual(await worker.request('redmine.agentStates'), { '4077': 'working' })
+  // Without `agents.list` in the results: the state alone.
+  assert.deepEqual(await worker.request('redmine.agentStates'), { '4077': { state: 'working', agent: null, since: null } })
   assert.deepEqual(host.callsOf('workspace.list').at(-1), { includeStatus: true })
   await worker.deactivate()
+
+  // With `agents.list`: the agent kind and since when, asked only for the workspace with a badge.
+  const listing = mockHost({
+    capabilities: ['workspace:read', 'agent:read', 'storage:own'],
+    storage: { 'links.issueByWorkspace': { 'wt-1': { id: 4077, subject: 'Pay' }, 'wt-2': { id: 4081, subject: 'Web' } } },
+    results: {
+      'workspace.list': {
+        workspaces: [
+          { id: 'identity:wt-1', kind: 'worktree', name: 'pay', path: '/p', branch: 'b', hostId: 'local', status: { state: 'permission', unread: true, terminalCount: 1, lastActivityAt: 1 } },
+          { id: 'identity:wt-2', kind: 'worktree', name: 'web', path: '/q', branch: 'c', hostId: 'local', status: { state: 'inactive', unread: false, terminalCount: 0, lastActivityAt: null } }
+        ],
+        truncated: false
+      },
+      'agents.list': {
+        agents: [
+          { terminalId: 't1', title: 'Claude Code', agent: 'claude', state: 'working', stateStartedAt: 100 },
+          { terminalId: 't2', title: 'OpenCode', agent: 'opencode', state: 'blocked', stateStartedAt: 200 }
+        ]
+      }
+    }
+  })
+  const withAgents = await mountWorker(main, { host: listing })
+  assert.deepEqual(await withAgents.request('redmine.agentStates'), { '4077': { state: 'permission', agent: 'opencode', since: 200 } })
+  assert.deepEqual(listing.callsOf('agents.list'), [{ workspaceId: 'identity:wt-1' }])
+  await withAgents.deactivate()
 
   // A host that refuses the call: nothing to show, and no error for the panel.
   const refused = await mountWorker(main, { host: mockHost({ capabilities: [] }) })

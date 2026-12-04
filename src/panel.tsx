@@ -45,7 +45,7 @@ import {
 } from 'orca'
 import { translate, translateErrorCode, type MessageKey } from './i18n'
 import { asCommentsMode, defaultInstructions, RECENT_COMMENTS, workspaceNameFor, type CommentsMode } from './launch'
-import { keyFromHostId, type AgentState, type LocatedWorkspace } from './orca-workspaces'
+import { keyFromHostId, type AgentState, type LocatedWorkspace, type TaskAgentBadge } from './orca-workspaces'
 import type { ConnectionStatus, TaskAgent, TaskWorkspaceAgents } from './protocol'
 import { textileToMarkdown } from './textile'
 import { ISSUE_BY_WORKSPACE, LINKS_MIGRATED, PROJECT_BY_ORCA_PROJECT, type AssignedIssue } from './links'
@@ -89,7 +89,7 @@ const projects = atom<Project[]>([])
 /** Pending follow-ups the worker recorded: agents that finished, linked workspaces removed. */
 const followups = atom<Followup[]>([])
 /** Agent state of linked tasks, by task number (host API 1.7); empty when Orca does not report it. */
-const agentStates = atom<Record<string, AgentState>>({})
+const agentStates = atom<Record<string, TaskAgentBadge>>({})
 /** My open, overdue and urgent tasks, for the tiles above the list; null until the worker answers. */
 const counts = atom<OpenCounts | null>(null)
 /** The action form open on one follow-up, if any. */
@@ -1246,12 +1246,47 @@ interface RowOptions {
  * One task, compact: number, tracker and anything unusual (state, a high priority) on one line, the
  * subject, then the project and assignee when the list mixes them.
  */
-/** Agent badges: waiting on the person stands out, working is calm, done is good news. */
-const AGENT_TONE: Record<AgentState, 'neutral' | 'warning' | 'success'> = { working: 'neutral', permission: 'warning', done: 'success' }
 const AGENT_LABEL: Record<AgentState, MessageKey> = {
   working: 'agentState.working',
   permission: 'agentState.permission',
   done: 'agentState.done'
+}
+/** The same states, short, beside the agent's name. */
+const AGENT_SHORT_LABEL: Record<AgentState, MessageKey> = {
+  working: 'agentRow.working',
+  permission: 'agentRow.blocked',
+  done: 'agentRow.done'
+}
+
+/**
+ * An agent's state as Orca's sidebar draws it: a spinner while it works, an amber dot when it needs
+ * the person, a green check when it is done. The spinner carries the state's name for screen readers.
+ */
+function AgentStatusIcon({ state }: { state: AgentState }) {
+  if (state === 'working') return <Spinner label={t(AGENT_LABEL[state])} labelHidden />
+  return (
+    <Text size="xs" tone={state === 'permission' ? 'warning' : 'success'} weight="semibold">
+      {state === 'permission' ? '●' : '✓'}
+    </Text>
+  )
+}
+
+/** The agent line of a task in the list: state icon, agent kind and time in that state. */
+function AgentLine({ badge }: { badge: TaskAgentBadge }) {
+  return (
+    <Row gap="xs" align="center">
+      <AgentStatusIcon state={badge.state} />
+      <Text size="xs" weight="medium" tone={badge.state === 'permission' ? 'warning' : undefined}>
+        {badge.agent ?? t('agents.unknown')}
+      </Text>
+      {badge.state === 'working' ? null : (
+        <Text size="xs" muted>
+          {t(AGENT_SHORT_LABEL[badge.state])}
+        </Text>
+      )}
+      {badge.since !== null ? <RelativeTime at={badge.since} format="duration" muted /> : null}
+    </Row>
+  )
 }
 
 function IssueRow({ issue, assigned, options }: { issue: IssueSummary; assigned: boolean; options: RowOptions }) {
@@ -1279,16 +1314,12 @@ function IssueRow({ issue, assigned, options }: { issue: IssueSummary; assigned:
         <Text size="xs" weight="medium">
           {issue.subject}
         </Text>
-        {meta.length > 0 || agent ? (
-          <Row gap="xs" align="center">
-            {agent ? <Badge tone={AGENT_TONE[agent]}>{t(AGENT_LABEL[agent])}</Badge> : null}
-            {meta.length > 0 ? (
-              <Text size="xs" muted truncate>
-                {meta.join(' · ')}
-              </Text>
-            ) : null}
-          </Row>
+        {meta.length > 0 ? (
+          <Text size="xs" muted truncate>
+            {meta.join(' · ')}
+          </Text>
         ) : null}
+        {agent ? <AgentLine badge={agent} /> : null}
       </Stack>
     </ListItem>
   )
@@ -1996,41 +2027,47 @@ export default function Panel() {
   )
 }
 
-/** How each agent state reads in the detail, and its tone. */
+/** How each agent state reads in the detail. */
 const AGENT_ROW_LABEL: Record<TaskAgent['state'], MessageKey> = {
   working: 'agentRow.working',
   blocked: 'agentRow.blocked',
   waiting: 'agentRow.waiting',
   done: 'agentRow.done'
 }
-const AGENT_ROW_TONE: Record<TaskAgent['state'], 'neutral' | 'warning' | 'success'> = {
-  working: 'neutral',
-  blocked: 'warning',
-  // Orca reports `blocked` and `waiting` for the same situation: the agent needs the person.
-  waiting: 'warning',
-  done: 'success'
+/** Orca reports `blocked` and `waiting` for the same situation: the agent needs the person. */
+const AGENT_ROW_ICON: Record<TaskAgent['state'], AgentState> = {
+  working: 'working',
+  blocked: 'permission',
+  waiting: 'permission',
+  done: 'done'
 }
 
-/** One agent: terminal title, kind, state and time in it, then "Show" when Orca can focus it. */
+/** One agent: state icon and terminal title, then kind, state and time in it, and "Show" when Orca can focus it. */
 function AgentRow({ agent }: { agent: TaskAgent }) {
   const support = read(agentActions)
   const terminalId = agent.terminalId
+  const icon = AGENT_ROW_ICON[agent.state]
   return (
     <Row justify="between" align="center" gap="xs">
-      <Stack gap="none">
-        <Text size="xs" weight="medium" truncate>
-          {agent.title ?? agent.agent ?? t('agents.unknown')}
-        </Text>
-        <Row gap="xs" align="center">
-          {agent.agent ? (
-            <Text size="xs" muted truncate>
-              {agent.agent}
+      <Row gap="xs" align="center">
+        <AgentStatusIcon state={icon} />
+        <Stack gap="none">
+          <Text size="xs" weight="medium" truncate>
+            {agent.title ?? agent.agent ?? t('agents.unknown')}
+          </Text>
+          <Row gap="xs" align="center">
+            {agent.agent ? (
+              <Text size="xs" muted truncate>
+                {agent.agent}
+              </Text>
+            ) : null}
+            <Text size="xs" tone={icon === 'permission' ? 'warning' : undefined} muted={icon !== 'permission'}>
+              {t(AGENT_ROW_LABEL[agent.state])}
             </Text>
-          ) : null}
-          <Badge tone={AGENT_ROW_TONE[agent.state]}>{t(AGENT_ROW_LABEL[agent.state])}</Badge>
-          <RelativeTime at={agent.stateStartedAt} format="duration" muted />
-        </Row>
-      </Stack>
+            <RelativeTime at={agent.stateStartedAt} format="duration" muted />
+          </Row>
+        </Stack>
+      </Row>
       {support.show && terminalId ? (
         <Button size="xs" variant="outline" icon="terminal" disabled={read(busy)} onPress={() => showAgent(terminalId)}>
           {t('agents.show')}

@@ -50,7 +50,11 @@ const sample = {
     'redmine.launchHereSupport': () => ({ available: true }),
     'redmine.openWorkspaceSupport': () => ({ available: true }),
     'redmine.counts': () => ({ total: 12, overdue: 2, urgent: 1 }),
-    'redmine.agentStates': () => ({ '4077': 'working', '4081': 'permission' }),
+    'redmine.agentStates': () => ({
+      '4077': { state: 'working' as const, agent: 'claude', since: Date.parse('2026-11-03T07:00:00Z') },
+      '4081': { state: 'permission' as const, agent: 'opencode', since: Date.parse('2026-11-03T07:20:00Z') },
+      '4090': { state: 'done' as const, agent: 'codex', since: null }
+    }),
     'redmine.agentActionsSupport': () => ({ show: true, resume: true }),
     'redmine.taskAgents': () => ({ workspaces: [] })
   },

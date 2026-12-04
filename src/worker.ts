@@ -7,7 +7,8 @@ import { LaunchedTasks, pathFromCliId, withIssueEnv, withPromptPointer } from '.
 import { detectRedmineCli, writeContextFile } from './agent-files'
 import { asCommentsMode, buildContextBlock, buildLaunchPrompt, CONTEXT_MAX_CHARS, sendPrompt, workspaceNameFor } from './launch'
 import {
-  agentStatesFor,
+  agentBadgeFor,
+  agentSourcesFor,
   clearOrcaCache,
   describeWorktree,
   findWorkspaceId,
@@ -1028,13 +1029,22 @@ export default function activate(orca: OrcaWorkerApi): void {
       .sort((a, b) => a.name.localeCompare(b.name))
   })
 
-  // Which linked tasks have an agent working, waiting for permission, or done and unseen. Empty when
-  // this Orca does not report agent status (`includeStatus` is host API 1.7; older hosts refuse it).
+  // Which linked tasks have an agent working, waiting for permission, or done and unseen, and which
+  // agent. Empty when this Orca does not report agent status (`includeStatus` is host API 1.7; older
+  // hosts refuse it).
   orca.panels.handle('redmine.agentStates', async () => {
     if (!orca.host.has('workspace.list')) return {}
     try {
       const { workspaces } = (await orca.host.call('workspace.list', { includeStatus: true })) as { workspaces: HostWorkspaceRow[] }
-      return agentStatesFor(workspaces, await readMap<AssignedIssue>(orca, ISSUE_BY_WORKSPACE))
+      const sources = agentSourcesFor(workspaces, await readMap<AssignedIssue>(orca, ISSUE_BY_WORKSPACE))
+      // One `agents.list` per workspace with a badge (few at a time), for the agent kind and its time.
+      const entries = await Promise.all(
+        Object.entries(sources).map(async ([id, source]) => {
+          const agents = await listedAgents(orca, source.workspaceId)
+          return [id, agentBadgeFor(source.state, agents)] as const
+        })
+      )
+      return Object.fromEntries(entries)
     } catch (error) {
       orca.log(`agentStates: ${errorParts(error).errorDetail}`)
       return {}

@@ -276,23 +276,72 @@ function agentStateOf(status: HostWorkspaceStatus | undefined): AgentState | nul
   return status.state === 'done' && status.unread ? 'done' : null
 }
 
+/** Where a linked task's badge comes from: its state and the workspace (`workspace.list` id) showing it. */
+export interface TaskAgentSource {
+  state: AgentState
+  workspaceId: string
+}
+
 /**
  * Agent state per linked task (by task number), from `workspace.list { includeStatus: true }` and the
- * link store. A task linked to several workspaces shows the one that most needs the person:
- * permission, then working, then done.
+ * link store, with the workspace it comes from. A task linked to several workspaces shows the one
+ * that most needs the person: permission, then working, then done.
  */
-export function agentStatesFor(
+export function agentSourcesFor(
   rows: readonly HostWorkspaceRow[],
   links: Readonly<Record<string, { id: number }>>
-): Record<string, AgentState> {
-  const states: Record<string, AgentState> = {}
+): Record<string, TaskAgentSource> {
+  const sources: Record<string, TaskAgentSource> = {}
   for (const row of rows) {
     const key = keyFromHostId(row.id)
     const issue = key ? links[key] : undefined
     const state = agentStateOf(row.status)
     if (!issue || !state) continue
-    const current = states[String(issue.id)]
-    if (!current || AGENT_STATE_RANK[state] > AGENT_STATE_RANK[current]) states[String(issue.id)] = state
+    const current = sources[String(issue.id)]
+    if (!current || AGENT_STATE_RANK[state] > AGENT_STATE_RANK[current.state]) {
+      sources[String(issue.id)] = { state, workspaceId: row.id }
+    }
   }
-  return states
+  return sources
+}
+
+/** What the task list shows about a linked task's agent: its state, kind (`claude`…) and since when. */
+export interface TaskAgentBadge {
+  state: AgentState
+  /** The agent kind `agents.list` reports, or null when Orca does not say. */
+  agent: string | null
+  /** When the agent entered its state (ms since the epoch), or null when unknown. */
+  since: number | null
+}
+
+/** An `agents.list` row, as far as the badge needs it. */
+export interface ListedAgent {
+  agent: string | null
+  state: 'working' | 'blocked' | 'waiting' | 'done'
+  stateStartedAt: number
+}
+
+/** `blocked` and `waiting` both mean the agent needs the person: the workspace's `permission`. */
+function badgeStateOf(state: ListedAgent['state']): AgentState {
+  return state === 'blocked' || state === 'waiting' ? 'permission' : state
+}
+
+/**
+ * The badge of a workspace in `state`: the agent in that same state that entered it last, else the
+ * one that most needs the person. Without agents (an Orca without `agents.list`), only the state.
+ */
+export function agentBadgeFor(state: AgentState, agents: readonly ListedAgent[] | null): TaskAgentBadge {
+  const ranked = [...(agents ?? [])].sort(
+    (a, b) =>
+      Number(badgeStateOf(b.state) === state) - Number(badgeStateOf(a.state) === state) ||
+      AGENT_STATE_RANK[badgeStateOf(b.state)] - AGENT_STATE_RANK[badgeStateOf(a.state)] ||
+      b.stateStartedAt - a.stateStartedAt
+  )
+  const chosen = ranked[0]
+  if (!chosen) return { state, agent: null, since: null }
+  return {
+    state,
+    agent: chosen.agent,
+    since: badgeStateOf(chosen.state) === state ? chosen.stateStartedAt : null
+  }
 }

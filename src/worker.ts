@@ -9,6 +9,8 @@ import { asCommentsMode, buildContextBlock, buildLaunchPrompt, CONTEXT_MAX_CHARS
 import {
   agentBadgeFor,
   agentSourcesFor,
+  strongestBadge,
+  type TaskAgentBadge,
   clearOrcaCache,
   describeWorktree,
   findWorkspaceId,
@@ -1029,21 +1031,28 @@ export default function activate(orca: OrcaWorkerApi): void {
       .sort((a, b) => a.name.localeCompare(b.name))
   })
 
-  // Which linked tasks have an agent working, waiting for permission, or done and unseen, and which
-  // agent. Empty when this Orca does not report agent status (`includeStatus` is host API 1.7; older
+  // Which linked tasks have an agent, which one and in what state: working, needing the person,
+  // done and unseen, or idle. Empty when this Orca does not report agent status (`includeStatus` is host API 1.7; older
   // hosts refuse it).
   orca.panels.handle('redmine.agentStates', async () => {
     if (!orca.host.has('workspace.list')) return {}
     try {
       const { workspaces } = (await orca.host.call('workspace.list', { includeStatus: true })) as { workspaces: HostWorkspaceRow[] }
       const sources = agentSourcesFor(workspaces, await readMap<AssignedIssue>(orca, ISSUE_BY_WORKSPACE))
-      // One `agents.list` per workspace with a badge (few at a time), for the agent kind and its time.
-      const entries = await Promise.all(
-        Object.entries(sources).map(async ([id, source]) => {
-          const agents = await listedAgents(orca, source.workspaceId)
-          return [id, agentBadgeFor(source.state, agents)] as const
-        })
+      // One `agents.list` per linked workspace with terminals open, for the agents' own state, kind
+      // and time: an idle agent shows too, and one waiting for the person even when the workspace
+      // status does not say so.
+      const badges = await Promise.all(
+        sources.map(async (source) => ({
+          issueId: source.issueId,
+          badge: agentBadgeFor(source.state, await listedAgents(orca, source.workspaceId))
+        }))
       )
+      const entries: [string, TaskAgentBadge][] = []
+      for (const issueId of new Set(badges.map((b) => b.issueId))) {
+        const badge = strongestBadge(badges.filter((b) => b.issueId === issueId).map((b) => b.badge))
+        if (badge) entries.push([String(issueId), badge])
+      }
       return Object.fromEntries(entries)
     } catch (error) {
       orca.log(`agentStates: ${errorParts(error).errorDetail}`)

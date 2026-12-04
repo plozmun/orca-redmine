@@ -213,7 +213,7 @@ test('each workspace can have one task assigned, or none', async () => {
   assert.ok(view.find({ text: 'Task of this workspace' }))
 
   // Unassign from the detail.
-  await view.press({ text: 'Unassign' })
+  await view.press({ label: 'Unassign' })
   assert.deepEqual(view.persisted.storage['links.issueByWorkspace'], {})
   assert.deepEqual(view.errors, [])
   await view.unmount()
@@ -270,6 +270,7 @@ test('launches the agent in a new workspace and assigns it the task', async () =
   assert.ok(view.find({ text: 'Workspace and branch: 4077-checkout-screen (with Orca’s branch prefix)' }))
 
   await pick(view, OP, 'git:shop')
+  await view.toggle({ label: 'Advanced' })
   await view.type({ label: 'Base branch' }, 'develop')
   await view.press({ text: 'Create workspace and launch agent' })
   assert.deepEqual(asked.at(-1), {
@@ -408,6 +409,7 @@ test('instructions and comments start from the plugin settings and can be change
   await view.press({ type: 'ListItem' })
   await view.press({ text: 'Launch agent' })
   assert.equal(view.valueOf({ label: 'Instructions for the agent' }), 'Fix #4077 in Shop')
+  await view.toggle({ label: 'Advanced' })
   assert.equal(view.valueOf({ type: 'Select', label: 'Comments in the context' }), 'all')
 
   await view.select({ type: 'Select', label: 'Comments in the context' }, 'none')
@@ -575,8 +577,8 @@ test('the list shows my open, overdue and urgent counts, and the worker keeps th
     host: connectedHost([], { 'redmine.counts': () => ({ total: 7, overdue: 0, urgent: 2 }) }),
     locale: 'en'
   })
-  assert.ok(view.find({ text: 'OPEN' }) && drawn(view, '"7"'))
-  assert.ok(view.find({ text: 'URGENT' }))
+  assert.ok(view.find({ text: 'open' }) && drawn(view, '"7"'))
+  assert.ok(view.find({ text: 'urgent' }))
   view.post('redmine.countsChanged', { total: 8, overdue: 1, urgent: 2 })
   await view.settled()
   assert.ok(drawn(view, '"8"'))
@@ -661,7 +663,7 @@ test('0.1.x links move once into the storage shared with the worker', async () =
 
   // Once migrated, an unlink is not undone by the old copy.
   await view.emit('workspace.changed', ws('shop-a'))
-  await view.press({ text: 'Unassign' })
+  await view.press({ label: 'Unassign' })
   assert.equal((view.persisted.storage['links.issueByWorkspace'] as Record<string, unknown>)['wt-a'], undefined)
   await view.unmount()
   view = await mount(panel, { host, locale: 'en', persisted: legacy })
@@ -700,6 +702,16 @@ const workspaceRemoved: Followup = {
   at: followupAt + 1000
 }
 
+/** A follow-up's title: on its card when there are several, as the folded strip's title when alone. */
+/** Unfolds the follow-ups strip, as a person does before acting on one. */
+async function openFollowups(view: { toggle(q: { type: string; text: RegExp }): Promise<void> }): Promise<void> {
+  await view.toggle({ type: 'Collapsible', text: /Nothing is written to Redmine/ })
+}
+
+function followupShown(view: { find(q: { text?: string; label?: string }): unknown }, title: string): unknown {
+  return view.find({ text: title }) ?? view.find({ label: title })
+}
+
 /** Redmine write calls a test records, so it can prove nothing happens without a click. */
 function recordingWrites(writes: unknown[]) {
   return {
@@ -736,12 +748,13 @@ function followupHost(list: Followup[], writes: unknown[], dismissed: string[] =
 test('a pending agent follow-up shows what happened and opens its task without writing anything', async () => {
   const writes: unknown[] = []
   const view = await mount(panel, { host: followupHost([agentDone], writes), locale: 'en' })
-  assert.ok(view.find({ text: 'Agent finished on #4077' }))
+  await openFollowups(view)
+  assert.ok(followupShown(view, 'Agent finished on #4077'))
   assert.ok(view.find({ text: 'Workspace “4077-checkout”' }))
   assert.ok(view.find({ text: 'Your agent worked about 1.25 h' }))
   assert.deepEqual(writes, [])
 
-  await view.press({ text: 'Open task' })
+  await view.press({ label: 'Open task' })
   assert.ok(view.find({ text: 'Checkout screen' }))
   assert.deepEqual(writes, [], 'opening the task is not a write')
   assert.deepEqual(view.errors, [])
@@ -755,14 +768,15 @@ test('commenting from a follow-up writes the comment and dismisses it', async ()
     host: followupHost([agentDone], writes, dismissed, { 'redmine.issues': (() => ({ issues: [summary], total: 1 })) as never }),
     locale: 'en'
   })
+  await openFollowups(view)
   assert.deepEqual(writes, [])
 
-  await view.press({ text: 'Comment' })
-  await view.type({ label: 'Comment' }, 'Merged in !42')
+  await view.press({ type: 'IconButton', label: 'Comment' })
+  await view.type({ type: 'Textarea', label: 'Comment' }, 'Merged in !42')
   await view.press({ text: 'Add comment' })
   assert.deepEqual(writes, [{ comment: { id: 4077, notes: 'Merged in !42' } }])
   assert.deepEqual(dismissed, [agentDone.id])
-  assert.equal(view.find({ text: 'Agent finished on #4077' }), null)
+  assert.equal(followupShown(view, 'Agent finished on #4077'), null)
   assert.ok(view.find({ text: 'Comment added' }))
   assert.deepEqual(view.errors, [])
   await view.unmount()
@@ -772,13 +786,14 @@ test('logging time from a follow-up is pre-filled with the agent working time an
   const writes: unknown[] = []
   const dismissed: string[] = []
   const view = await mount(panel, { host: followupHost([agentDone], writes, dismissed), locale: 'en' })
+  await openFollowups(view)
 
-  await view.press({ text: 'Log time' })
+  await view.press({ type: 'IconButton', label: 'Log time' })
   assert.equal(view.valueOf({ label: 'Hours' }), '1.25')
   await view.press({ text: 'Save time' })
   assert.deepEqual(writes, [{ time: { id: 4077, hours: 1.25, comments: '', spentOn: localDateDaysAgo(0) } }])
   assert.deepEqual(dismissed, [agentDone.id])
-  assert.equal(view.find({ text: 'Agent finished on #4077' }), null)
+  assert.equal(followupShown(view, 'Agent finished on #4077'), null)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -796,7 +811,8 @@ test('close task on a removed workspace offers only closed statuses, then dismis
     }),
     locale: 'en'
   })
-  assert.ok(view.find({ text: 'Workspace removed: close #4077?' }))
+  await openFollowups(view)
+  assert.ok(followupShown(view, 'Workspace removed: close #4077?'))
 
   await view.press({ text: 'Close task' })
   assert.equal(view.valueOf({ type: 'Select', label: 'Status' }), '5')
@@ -806,7 +822,7 @@ test('close task on a removed workspace offers only closed statuses, then dismis
   await view.press({ text: 'Close it' })
   assert.deepEqual(writes, [{ status: { id: 4077, statusId: 5 } }])
   assert.deepEqual(dismissed, [workspaceRemoved.id])
-  assert.equal(view.find({ text: 'Workspace removed: close #4077?' }), null)
+  assert.equal(followupShown(view, 'Workspace removed: close #4077?'), null)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -815,26 +831,27 @@ test('a follow-up can be dismissed without acting on Redmine', async () => {
   const writes: unknown[] = []
   const dismissed: string[] = []
   const view = await mount(panel, { host: followupHost([agentDone, workspaceRemoved], writes, dismissed), locale: 'en' })
-  assert.ok(view.find({ text: 'Agent finished on #4077' }))
-  assert.ok(view.find({ text: 'Workspace removed: close #4077?' }))
+  await openFollowups(view)
+  assert.ok(followupShown(view, 'Agent finished on #4077'))
+  assert.ok(followupShown(view, 'Workspace removed: close #4077?'))
 
   // Press the first card's Dismiss: it goes away, the other one stays.
-  const dismissButtons = view.findAll({ text: 'Dismiss' })
+  const dismissButtons = view.findAll({ label: 'Dismiss' })
   assert.equal(dismissButtons.length, 2)
-  await view.press({ text: 'Dismiss' })
+  await view.press({ label: 'Dismiss' })
   assert.deepEqual(writes, [])
-  assert.equal(view.find({ text: 'Agent finished on #4077' }), null)
-  assert.ok(view.find({ text: 'Workspace removed: close #4077?' }))
+  assert.equal(followupShown(view, 'Agent finished on #4077'), null)
+  assert.ok(followupShown(view, 'Workspace removed: close #4077?'))
   assert.equal(dismissed.length, 1)
   await view.unmount()
 })
 
 test('the panel shows a follow-up the worker records while it is open, without closing it', async () => {
   const view = await mount(panel, { host: connectedHost(), locale: 'en' })
-  assert.equal(view.find({ text: 'Agent finished on #4077' }), null)
+  assert.equal(followupShown(view, 'Agent finished on #4077'), null)
   view.post('redmine.followupsChanged', { followups: [agentDone] })
   await view.settled()
-  assert.ok(view.find({ text: 'Agent finished on #4077' }))
+  assert.ok(followupShown(view, 'Agent finished on #4077'))
   await view.unmount()
 })
 
@@ -845,7 +862,7 @@ test('a task whose linked workspace has an agent at work shows it, and changes a
     locale: 'en'
   })
   assert.ok(view.find({ label: 'Agent working' }), 'the spinner names the state')
-  assert.ok(view.find({ text: 'claude' }))
+  assert.ok(view.find({ text: /^claude/ }))
   states = { '4077': { state: 'permission', agent: 'opencode', since: null } }
   await view.emit('agent.status.changed', {
     workspaceId: 'identity:wt-1',
@@ -855,17 +872,22 @@ test('a task whose linked workspace has an agent at work shows it, and changes a
   })
   await new Promise((resolve) => setTimeout(resolve, 1600))
   await view.settled()
-  assert.ok(view.find({ text: 'opencode' }))
-  assert.ok(view.find({ text: 'Needs input' }))
+  assert.ok(view.find({ text: 'opencode · Needs input' }))
   assert.equal(view.find({ label: 'Agent working' }), null)
-  assert.equal(view.find({ text: 'claude' }), null)
+  assert.equal(view.find({ text: /^claude/ }), null)
   // An Orca that does not name the agent: a generic name.
   states = { '4077': { state: 'done', agent: null, since: null } }
   await view.emit('agent.status.changed', { workspaceId: 'identity:wt-1', paneKey: 'p1', state: 'done', receivedAt: Date.now() })
   await new Promise((resolve) => setTimeout(resolve, 1600))
   await view.settled()
-  assert.ok(view.find({ text: 'Agent' }))
-  assert.ok(view.find({ text: 'Done' }))
+  assert.ok(view.find({ text: 'Agent · Done' }))
+  // Idle (done and seen): the agent stays in the row.
+  states = { '4077': { state: 'idle', agent: 'claude', since: Date.now() - 60_000 } }
+  await view.emit('agent.status.changed', { workspaceId: 'identity:wt-1', paneKey: 'p1', state: 'done', receivedAt: Date.now() })
+  await new Promise((resolve) => setTimeout(resolve, 1600))
+  await view.settled()
+  assert.ok(view.find({ text: /^claude/ }))
+  assert.ok(view.find({ text: /^claude · Idle · / }))
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -885,12 +907,12 @@ test('renames the focused workspace after the task, only from its button and onl
   await view.emit('workspace.changed', ws('shop-a'))
   await view.press({ type: 'ListItem' })
   // The focused workspace is not linked to this task yet: no action.
-  assert.equal(view.find({ text: 'Rename workspace' }), null)
+  assert.equal(view.find({ label: 'Rename workspace' }), null)
   // Nothing was renamed without a click.
   assert.deepEqual(asked, [])
 
   await view.press({ text: 'Assign to this workspace' })
-  await view.press({ text: 'Rename workspace' })
+  await view.press({ label: 'Rename workspace' })
   assert.deepEqual(asked, [
     { rename: { workspaceKey: 'wt-a', issue: { id: 4077, subject: 'Checkout screen', tracker: 'Feature', project: 'Shop' } } }
   ])
@@ -909,7 +931,7 @@ test('does not offer to rename a workspace when this Orca cannot', async () => {
   await view.emit('workspace.changed', ws('shop-a'))
   await view.settled()
   assert.ok(view.find({ text: 'Task of this workspace' }))
-  assert.equal(view.find({ text: 'Rename workspace' }), null)
+  assert.equal(view.find({ label: 'Rename workspace' }), null)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -962,14 +984,14 @@ test('the detail lists the agents of the task’s linked workspaces and shows on
   assert.ok(drawn(view, '4077-checkout'), 'workspace name missing')
   assert.ok(drawn(view, 'Claude Code'), 'agent title missing')
   assert.ok(drawn(view, 'Needs input'), 'agent state missing')
-  const waiting = view.find({ text: 'Waiting for you' })
+  const waiting = view.find({ text: 'codex · Waiting for you' })
   assert.ok(waiting, 'waiting agent state missing')
   assert.equal(waiting.props.tone, 'warning', 'waiting should use the warning tone')
   assert.ok(drawn(view, '4077-api') && drawn(view, 'Done'))
   // Only the three agents with a terminal offer "Show".
-  assert.equal(view.findAll({ text: 'Show' }).length, 3)
+  assert.equal(view.findAll({ label: 'Show' }).length, 3)
 
-  await view.press({ text: 'Show' })
+  await view.press({ label: 'Show' })
   assert.deepEqual(shown, [{ terminalId: 't1' }])
   assert.deepEqual(view.errors, [])
   await view.unmount()
@@ -1024,10 +1046,11 @@ test('an agent follow-up with its session resumes it, and says when it is alread
     }),
     locale: 'en'
   })
+  await openFollowups(view)
   await view.press({ text: 'Resume agent' })
   assert.deepEqual(resumed, [{ followupId: resumable.id }])
   assert.ok(view.find({ text: 'Agent resumed' }))
-  assert.ok(view.find({ text: 'Agent finished on #4077' }), 'the follow-up stays')
+  assert.ok(followupShown(view, 'Agent finished on #4077'), 'the follow-up stays')
   assert.deepEqual(shown, [], 'a started session needs no focus')
   assert.deepEqual(view.errors, [])
   await view.unmount()
@@ -1044,10 +1067,11 @@ test('an agent follow-up with its session resumes it, and says when it is alread
     }),
     locale: 'en'
   })
+  await openFollowups(second)
   await second.press({ text: 'Resume agent' })
   assert.ok(second.find({ text: 'That agent is already running: showing its terminal' }))
   assert.deepEqual(shown, [{ terminalId: 't7' }])
-  assert.ok(second.find({ text: 'Agent finished on #4077' }))
+  assert.ok(followupShown(second, 'Agent finished on #4077'))
   assert.deepEqual(second.errors, [])
   await second.unmount()
 })
@@ -1055,6 +1079,7 @@ test('an agent follow-up with its session resumes it, and says when it is alread
 test('a follow-up without its session or without Orca support offers no Resume agent', async () => {
   // 0.2.x follow-ups have none of the three fields.
   let view = await mount(panel, { host: followupHost([agentDone], [], []), locale: 'en' })
+  await openFollowups(view)
   assert.equal(view.find({ text: 'Resume agent' }), null)
   await view.unmount()
 
@@ -1131,9 +1156,47 @@ test('go to workspace shows the workspace of an agent follow-up', async () => {
     locale: 'en',
     persisted: { plugin: { 'redmine.issueByWorkspace': { 'wt-b': { id: 4077, subject: 'Checkout screen' } } } }
   })
-  assert.ok(view.find({ text: 'Agent finished on #4077' }))
-  await view.press({ text: 'Go to workspace' })
+  await openFollowups(view)
+  assert.ok(followupShown(view, 'Agent finished on #4077'))
+  await view.press({ label: 'Go to workspace' })
   assert.deepEqual(asked, [{ issueId: 4077 }])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('the list shows a status only when the rows differ, and folds its filters to a summary', async () => {
+  let rows = [summary, { ...summary, id: 4078, subject: 'Refunds' }]
+  const view = await mount(panel, {
+    host: connectedHost([], { 'redmine.issues': (() => ({ issues: rows, total: rows.length })) as never }),
+    locale: 'en'
+  })
+  assert.equal(view.findAll({ type: 'Badge', text: summary.status }).length, 0, 'the same status is not repeated')
+  rows = [summary, { ...summary, id: 4078, subject: 'Refunds', status: 'In progress' }]
+  await view.press({ label: 'Reload' })
+  assert.equal(view.findAll({ type: 'Badge', text: 'In progress' }).length, 1)
+
+  const filters = view.find({ type: 'Collapsible', label: 'Filters' })
+  assert.ok(filters)
+  assert.equal(filters.props.open, true, 'open until folded')
+  assert.equal(filters.props.description, undefined, 'no summary while the filters show')
+  await view.toggle({ type: 'Collapsible', label: 'Filters' })
+  assert.equal(view.persisted.plugin['redmine.filtersOpen'], false, 'folding is remembered')
+  assert.equal(view.find({ type: 'Collapsible', label: 'Filters' })?.props.description, 'Mine · Open')
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('follow-ups start folded to one line and open while one of their actions is', async () => {
+  const view = await mount(panel, { host: followupHost([agentDone], []), locale: 'en' })
+  const strip = () => view.find({ type: 'Collapsible', label: 'Agent finished on #4077' })
+  assert.equal(strip()?.props.open, false)
+  await openFollowups(view)
+  assert.equal(strip()?.props.open, true)
+  await view.press({ type: 'IconButton', label: 'Comment' })
+  // Folding it closes the action too.
+  await view.toggle({ type: 'Collapsible', label: 'Agent finished on #4077' })
+  assert.equal(strip()?.props.open, false)
+  assert.equal(view.find({ type: 'Textarea', label: 'Comment' }), null)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

@@ -7,6 +7,7 @@ import {
   Box,
   Button,
   Callout,
+  Collapsible,
   EmptyState,
   Field,
   Grid,
@@ -95,6 +96,8 @@ const counts = atom<OpenCounts | null>(null)
 /** The action form open on one follow-up, if any. */
 type FollowupAction = 'comment' | 'status' | 'time'
 const followupAction = atom<{ id: string; action: FollowupAction } | null>(null)
+/** Follow-ups start folded to one line; opening an action keeps them open. */
+const followupsOpen = atom(false)
 const followupNote = atom('')
 const followupHours = atom('')
 const followupStatus = atom('')
@@ -128,6 +131,10 @@ const search = atom('redmine.search', '', { persist: 'plugin' })
 const onlyMine = atom('redmine.onlyMine', true, { persist: 'plugin' })
 /** Status filter for the list: `open` (default), `closed`, `*` or a status id. */
 const statusFilter = atom('redmine.statusFilter', 'open', { persist: 'plugin' })
+/** The list filters, open until the person folds them; remembered. */
+const filtersOpen = atom('redmine.filtersOpen', true, { persist: 'plugin' })
+/** The launch form's less used fields. */
+const launchAdvancedOpen = atom(false)
 
 // The Redmine project is set per Orca project (repository) and shared by all its workspaces; the
 // task is set per workspace (stable worktree id). Nothing is inherited from another workspace.
@@ -1009,19 +1016,25 @@ function SectionHeader({ title, count, action }: { title: string; count?: number
 }
 
 /** One pending follow-up: what happened, then the actions that would bring Redmine up to date. */
-function FollowupCard({ followup, open }: { followup: Followup; open: FollowupAction | null }) {
+function followupTitle(followup: Followup): string {
+  return t(followup.kind === 'workspaceRemoved' ? 'followup.workspaceRemoved' : 'followup.agentDone', { id: followup.issueId })
+}
+
+function FollowupCard({ followup, open, titled }: { followup: Followup; open: FollowupAction | null; titled: boolean }) {
   const removed = followup.kind === 'workspaceRemoved'
   const options = followupStatusOptions(followup)
   const disabled = read(busy)
   return (
     <Box background="muted" radius="md" padding="sm" direction="column" gap="xs">
-      <Row justify="between" align="center" gap="xs">
-        <Text size="xs" weight="semibold">
-          {t(removed ? 'followup.workspaceRemoved' : 'followup.agentDone', { id: followup.issueId })}
-        </Text>
-        <RelativeTime at={followup.at} muted />
-      </Row>
-      <Text size="xs" muted>
+      {titled ? (
+        <Row justify="between" align="center" gap="xs">
+          <Text size="xs" weight="semibold">
+            {followupTitle(followup)}
+          </Text>
+          <RelativeTime at={followup.at} muted />
+        </Row>
+      ) : null}
+      <Text size="xs" muted truncate>
         {t('followup.workspace', { name: followup.workspaceName })}
       </Text>
       {followup.hours === undefined ? null : (
@@ -1029,32 +1042,55 @@ function FollowupCard({ followup, open }: { followup: Followup; open: FollowupAc
           {t('followup.hoursSeen', { hours: Number(followup.hours.toFixed(2)) })}
         </Text>
       )}
-      <Row wrap gap="xs">
-        <Button size="xs" variant="outline" icon="open-external" onPress={() => openIssue(followup.issueId)}>
-          {t('followup.open')}
-        </Button>
-        {canResume(followup) ? (
-          <Button size="xs" variant="outline" icon="play" disabled={disabled} onPress={() => resumeFollowup(followup)}>
-            {t('followup.resume')}
+      {/* The likely next step with words, the rest as icons with tooltips: one row. */}
+      <Row justify="between" align="center" gap="xs">
+        <Row gap="xs" align="center">
+          {canResume(followup) ? (
+            <Button size="xs" variant="outline" icon="play" disabled={disabled} onPress={() => resumeFollowup(followup)}>
+              {t('followup.resume')}
+            </Button>
+          ) : null}
+          <Button size="xs" variant="outline" icon="check" disabled={disabled} onPress={() => startFollowupAction(followup, 'status')}>
+            {t(removed ? 'followup.close' : 'followup.status')}
           </Button>
-        ) : null}
-        {!removed && read(openWorkspaceAvailable) === true && otherWorkspaceKey(followup.issueId) ? (
-          <Button size="xs" variant="outline" icon="folder" disabled={disabled} onPress={() => openWorkspace(followup.issueId)}>
-            {t('workspace.open')}
-          </Button>
-        ) : null}
-        <Button size="xs" variant="outline" icon="edit" disabled={disabled} onPress={() => startFollowupAction(followup, 'comment')}>
-          {t('followup.comment')}
-        </Button>
-        <Button size="xs" variant="outline" icon="check" disabled={disabled} onPress={() => startFollowupAction(followup, 'status')}>
-          {t(removed ? 'followup.close' : 'followup.status')}
-        </Button>
-        <Button size="xs" variant="outline" icon="calendar" disabled={disabled} onPress={() => startFollowupAction(followup, 'time')}>
-          {t('followup.time')}
-        </Button>
-        <Button size="xs" variant="ghost" icon="close" disabled={disabled} onPress={() => dismissFollowup(followup)}>
-          {t('followup.dismiss')}
-        </Button>
+        </Row>
+        <Row gap="none" align="center">
+          <IconButton size="sm" variant="ghost" icon="open-external" label={t('followup.open')} onPress={() => openIssue(followup.issueId)} />
+          {!removed && read(openWorkspaceAvailable) === true && otherWorkspaceKey(followup.issueId) ? (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              icon="folder"
+              label={t('workspace.open')}
+              disabled={disabled}
+              onPress={() => openWorkspace(followup.issueId)}
+            />
+          ) : null}
+          <IconButton
+            size="sm"
+            variant="ghost"
+            icon="edit"
+            label={t('followup.comment')}
+            disabled={disabled}
+            onPress={() => startFollowupAction(followup, 'comment')}
+          />
+          <IconButton
+            size="sm"
+            variant="ghost"
+            icon="calendar"
+            label={t('followup.time')}
+            disabled={disabled}
+            onPress={() => startFollowupAction(followup, 'time')}
+          />
+          <IconButton
+            size="sm"
+            variant="ghost"
+            icon="close"
+            label={t('followup.dismiss')}
+            disabled={disabled}
+            onPress={() => dismissFollowup(followup)}
+          />
+        </Row>
       </Row>
       {open === 'comment' ? (
         <Stack gap="xs">
@@ -1121,21 +1157,36 @@ function FollowupCard({ followup, open }: { followup: Followup; open: FollowupAc
   )
 }
 
-/** Pending follow-ups at the top of the task list; each opens or completes a task's after-work. */
+/**
+ * Pending follow-ups at the top of the panel, folded to one line: the follow-up itself when there is
+ * one, how many otherwise. Open while one of its actions is.
+ */
 function FollowupStrip() {
   const list = read(followups)
   if (list.length === 0) return null
   const open = read(followupAction)
+  const single = list.length === 1 ? list[0] : null
   return (
-    <Stack gap="sm">
-      <SectionHeader title={t('followup.section')} count={list.length} />
-      {list.map((followup) => (
-        <FollowupCard key={followup.id} followup={followup} open={open?.id === followup.id ? open.action : null} />
-      ))}
-      <Text muted size="xs">
-        {t('followup.hint')}
-      </Text>
-    </Stack>
+    <Collapsible
+      title={single ? followupTitle(single) : t('followup.many', { count: list.length })}
+      description={t('followup.hint')}
+      open={read(followupsOpen) || open !== null}
+      onChange={(next) => {
+        set(followupsOpen, next)
+        if (!next) set(followupAction, null)
+      }}
+    >
+      <Stack gap="xs">
+        {list.map((followup) => (
+          <FollowupCard
+            key={followup.id}
+            followup={followup}
+            open={open?.id === followup.id ? open.action : null}
+            titled={!single}
+          />
+        ))}
+      </Stack>
+    </Collapsible>
   )
 }
 
@@ -1170,8 +1221,6 @@ function WorkspaceBar() {
       </Text>
     )
   }
-  const assigned = assignedIssue()
-  const suggested = loc && ws.issueId && ws.issueId !== assigned?.id ? ws.issueId : null
   const reason = read(locateError)
   return (
     <Stack gap="xs">
@@ -1183,12 +1232,20 @@ function WorkspaceBar() {
           {reason ? t('workspace.orcaProjectUnknownReason', { reason }) : t('workspace.orcaProjectUnknown')}
         </Text>
       ) : null}
-      {suggested ? (
-        <Button size="sm" variant="outline" icon="branch" onPress={() => assignById(suggested)}>
-          {t('workspace.assignFromBranch', { id: suggested })}
-        </Button>
-      ) : null}
     </Stack>
+  )
+}
+
+/** When the focused workspace's branch names a task it has not been assigned: an offer to assign it. */
+function SuggestedAssign() {
+  const ws = read(workspace)
+  const assigned = assignedIssue()
+  const suggested = read(located) && ws?.issueId && ws.issueId !== assigned?.id ? ws.issueId : null
+  if (!suggested) return null
+  return (
+    <Button size="sm" variant="outline" icon="branch" onPress={() => assignById(suggested)}>
+      {t('workspace.assignFromBranch', { id: suggested })}
+    </Button>
   )
 }
 
@@ -1235,8 +1292,12 @@ function statusTone(status: string): 'neutral' | 'success' | 'warning' | 'danger
 
 /** Priorities worth pointing out in a list; the usual one is left out to keep rows quiet. */
 const URGENT_PRIORITY = /urgent|immediate|inmediat|alta|high/i
+/** The usual priority, not worth a line in the task card. */
+const NORMAL_PRIORITY = /^normal$/i
 
 interface RowOptions {
+  /** Every listed task has the same status (or the filter names one): not repeated per row. */
+  showStatus: boolean
   showProject: boolean
   /** Every listed task has the same assignee when only mine are listed: not repeated. */
   showAssignee: boolean
@@ -1249,21 +1310,31 @@ interface RowOptions {
 const AGENT_LABEL: Record<AgentState, MessageKey> = {
   working: 'agentState.working',
   permission: 'agentState.permission',
-  done: 'agentState.done'
+  done: 'agentState.done',
+  idle: 'agentState.idle'
 }
 /** The same states, short, beside the agent's name. */
 const AGENT_SHORT_LABEL: Record<AgentState, MessageKey> = {
   working: 'agentRow.working',
   permission: 'agentRow.blocked',
-  done: 'agentRow.done'
+  done: 'agentRow.done',
+  idle: 'agentRow.idle'
 }
 
 /**
  * An agent's state as Orca's sidebar draws it: a spinner while it works, an amber dot when it needs
- * the person, a green check when it is done. The spinner carries the state's name for screen readers.
+ * the person, a green check when it is done, a grey one when idle. The spinner carries the state's
+ * name for screen readers.
  */
 function AgentStatusIcon({ state }: { state: AgentState }) {
   if (state === 'working') return <Spinner label={t(AGENT_LABEL[state])} labelHidden />
+  if (state === 'idle') {
+    return (
+      <Text size="xs" muted weight="semibold">
+        ✓
+      </Text>
+    )
+  }
   return (
     <Text size="xs" tone={state === 'permission' ? 'warning' : 'success'} weight="semibold">
       {state === 'permission' ? '●' : '✓'}
@@ -1271,20 +1342,17 @@ function AgentStatusIcon({ state }: { state: AgentState }) {
   )
 }
 
-/** The agent line of a task in the list: state icon, agent kind and time in that state. */
+/** The agent line of a task in the list: state icon, then "claude · Needs input · 3m". */
 function AgentLine({ badge }: { badge: TaskAgentBadge }) {
+  const name = badge.agent ?? t('agents.unknown')
+  const text = badge.state === 'working' ? name : `${name} · ${t(AGENT_SHORT_LABEL[badge.state])}`
   return (
     <Row gap="xs" align="center">
       <AgentStatusIcon state={badge.state} />
-      <Text size="xs" weight="medium" tone={badge.state === 'permission' ? 'warning' : undefined}>
-        {badge.agent ?? t('agents.unknown')}
+      <Text size="xs" tone={badge.state === 'permission' ? 'warning' : undefined} muted={badge.state !== 'permission'}>
+        {badge.since !== null ? `${text} · ` : text}
+        {badge.since !== null ? <RelativeTime at={badge.since} format="duration" muted /> : null}
       </Text>
-      {badge.state === 'working' ? null : (
-        <Text size="xs" muted>
-          {t(AGENT_SHORT_LABEL[badge.state])}
-        </Text>
-      )}
-      {badge.since !== null ? <RelativeTime at={badge.since} format="duration" muted /> : null}
     </Row>
   )
 }
@@ -1308,7 +1376,7 @@ function IssueRow({ issue, assigned, options }: { issue: IssueSummary; assigned:
           </Row>
           <Row gap="xs" align="center">
             {urgent ? <Badge tone="warning">{issue.priority}</Badge> : null}
-            <Badge tone={statusTone(issue.status)}>{issue.status}</Badge>
+            {options.showStatus ? <Badge tone={statusTone(issue.status)}>{issue.status}</Badge> : null}
           </Row>
         </Row>
         <Text size="xs" weight="medium">
@@ -1325,73 +1393,107 @@ function IssueRow({ issue, assigned, options }: { issue: IssueSummary; assigned:
   )
 }
 
-/** One count above the list: the number large, in its tone when it is not zero, the label small. */
-function StatTile({ value, label, tone }: { value: number; label: string; tone?: 'warning' | 'danger' }) {
+/** One count in the summary line: the number, in its tone when it is not zero, then its label. */
+function StatCount({ value, label, tone }: { value: number; label: string; tone?: 'warning' | 'danger' }) {
   return (
-    <Box border radius="md" background="card" paddingX="sm" paddingY="xs" direction="column" gap="none">
-      <Heading level={3}>
-        <Text weight="semibold" tone={value > 0 ? tone : undefined}>
-          {String(value)}
-        </Text>
-      </Heading>
-      <Text size="xs" muted truncate>
-        {label.toLocaleUpperCase(env.locale)}
+    <Row gap="xs" align="center">
+      <Text size="xs" weight="semibold" tone={value > 0 ? tone : undefined}>
+        {String(value)}
       </Text>
-    </Box>
+      <Text size="xs" muted>
+        {label.toLocaleLowerCase(env.locale)}
+      </Text>
+    </Row>
   )
 }
 
-/** My open, overdue and urgent tasks, whatever the list below is filtered by. */
+/** My open, overdue and urgent tasks, whatever the list below is filtered by: one quiet line. */
 function StatTiles() {
   const c = read(counts)
   if (!c) return null
   return (
-    <Grid columns={3} gap="xs">
-      <StatTile value={c.total} label={t('stats.open')} />
-      <StatTile value={c.overdue} label={t('stats.overdue')} tone="warning" />
-      <StatTile value={c.urgent} label={t('stats.urgent')} tone="danger" />
-    </Grid>
+    <Row gap="sm" align="center" wrap>
+      <StatCount value={c.total} label={t('stats.open')} />
+      <Text size="xs" muted>
+        ·
+      </Text>
+      <StatCount value={c.overdue} label={t('stats.overdue')} tone="warning" />
+      <Text size="xs" muted>
+        ·
+      </Text>
+      <StatCount value={c.urgent} label={t('stats.urgent')} tone="danger" />
+    </Row>
   )
+}
+
+/** What the folded filters say: whose tasks, the Redmine project and the status. */
+function filtersSummary(): string {
+  const project = currentProject()
+  const projectName = project ? (read(projects).find((p) => p.identifier === project)?.name ?? project) : null
+  const filter = read(statusFilter)
+  const status =
+    filter === 'open'
+      ? t('statusFilter.open')
+      : filter === 'closed'
+        ? t('statusFilter.closed')
+        : filter === '*'
+          ? t('statusFilter.any')
+          : (read(statuses).find((s) => String(s.id) === filter)?.name ?? filter)
+  return [read(onlyMine) ? t('list.scopeMine') : t('list.scopeAll'), projectName, status].filter(Boolean).join(' · ')
 }
 
 function IssueList() {
   const assigned = assignedIssue()
   const list = read(issues)
   const filtered = currentProject() !== null
+  const filter = read(statusFilter)
+  const oneStatus = (filter !== 'open' && filter !== 'closed' && filter !== '*') || (list.length > 1 && list.every((i) => i.status === list[0].status))
   const rowOptions: RowOptions = {
+    showStatus: !oneStatus,
     showProject: !filtered,
     showAssignee: !read(onlyMine)
   }
   return (
     <Stack gap="sm">
       <StatTiles />
-      <Input
-        label={t('list.search')}
-        labelHidden
-        type="search"
-        placeholder={t('list.searchPlaceholder')}
-        value={read(search)}
-        onChange={(v) => set(search, v)}
-        onSubmit={() => loadIssues()}
-      />
-      <RadioGroup
-        label={t('list.scope')}
-        labelHidden
-        orientation="horizontal"
-        value={read(onlyMine) ? 'mine' : 'all'}
-        options={[
-          { value: 'mine', label: t('list.scopeMine') },
-          { value: 'all', label: t('list.scopeAll') }
-        ]}
-        onChange={(v) => {
-          set(onlyMine, v === 'mine')
-          void loadIssues()
-        }}
-      />
-      {/* Filters in one quiet card, label on the left and value on the right, as Orca's sidebars. */}
-      <Box background="muted" radius="md" paddingX="sm" paddingY="xs" direction="column" gap="xs">
-        <WorkspaceBar />
-        <StatusPicker />
+      <SuggestedAssign />
+      {/* What the list shows, in one white card: the search, then the filters, which fold to one
+          line saying what they hold (only while folded) and remember it. */}
+      <Box border radius="md" background="card" padding="sm" direction="column" gap="sm">
+        <Input
+          label={t('list.search')}
+          labelHidden
+          type="search"
+          placeholder={t('list.searchPlaceholder')}
+          value={read(search)}
+          onChange={(v) => set(search, v)}
+          onSubmit={() => loadIssues()}
+        />
+        <Collapsible
+          title={t('filters.title')}
+          description={read(filtersOpen) ? undefined : filtersSummary()}
+          open={read(filtersOpen)}
+          onChange={(next) => set(filtersOpen, next)}
+        >
+          <Stack gap="xs">
+            <RadioGroup
+              label={t('list.scope')}
+              labelHidden
+              orientation="horizontal"
+              value={read(onlyMine) ? 'mine' : 'all'}
+              options={[
+                { value: 'mine', label: t('list.scopeMine') },
+                { value: 'all', label: t('list.scopeAll') }
+              ]}
+              onChange={(v) => {
+                set(onlyMine, v === 'mine')
+                void loadIssues()
+              }}
+            />
+            <WorkspaceBar />
+            <StatusPicker />
+          </Stack>
+        </Collapsible>
       </Box>
       <SectionHeader
         title={t('section.tasks')}
@@ -1447,12 +1549,6 @@ function LaunchForm({ issue }: { issue: IssueDetail }) {
           options={[...AGENTS, { value: NO_AGENT, label: t('launch.noAgent') }]}
           onChange={(v) => set(launchAgent, v)}
         />
-        <Input
-          label={t('launch.baseBranch')}
-          placeholder={t('launch.baseBranchPlaceholder')}
-          value={read(launchBase)}
-          onChange={(v) => set(launchBase, v)}
-        />
         {noAgent ? null : (
           <Textarea
             label={t('launch.instructions')}
@@ -1461,20 +1557,35 @@ function LaunchForm({ issue }: { issue: IssueDetail }) {
             onChange={(v) => set(launchInstructions, v)}
           />
         )}
-        {noAgent ? null : (
-          <Select
-            label={t('launch.comments')}
-            value={read(launchComments)}
-            options={[
-              { value: 'none', label: t('launch.commentsNone') },
-              { value: 'recent', label: t('launch.commentsRecent', { count: Math.min(RECENT_COMMENTS, issue.journals.length) }) },
-              { value: 'all', label: t('launch.commentsAll', { count: issue.journals.length }) }
-            ]}
-            onChange={(v) => set(launchComments, asCommentsMode(v))}
-          />
-        )}
+        {/* Less used: the base branch and how much history goes to the agent. */}
+        <Collapsible title={t('launch.advanced')} open={read(launchAdvancedOpen)} onChange={(next) => set(launchAdvancedOpen, next)}>
+          <Stack gap="sm">
+            <Input
+              label={t('launch.baseBranch')}
+              placeholder={t('launch.baseBranchPlaceholder')}
+              value={read(launchBase)}
+              onChange={(v) => set(launchBase, v)}
+            />
+            {noAgent ? null : (
+              <Select
+                label={t('launch.comments')}
+                value={read(launchComments)}
+                options={[
+                  { value: 'none', label: t('launch.commentsNone') },
+                  { value: 'recent', label: t('launch.commentsRecent', { count: Math.min(RECENT_COMMENTS, issue.journals.length) }) },
+                  { value: 'all', label: t('launch.commentsAll', { count: issue.journals.length }) }
+                ]}
+                onChange={(v) => set(launchComments, asCommentsMode(v))}
+              />
+            )}
+            <Text muted size="xs">
+              {t('launch.settingsHint')}
+            </Text>
+          </Stack>
+        </Collapsible>
         <Switch label={t('launch.activate')} checked={read(launchActivate)} onChange={(v) => set(launchActivate, v)} />
         <Button
+          size="sm"
           tone="accent"
           icon="rocket"
           disabled={read(busy) || !read(launchProject)}
@@ -1487,9 +1598,6 @@ function LaunchForm({ issue }: { issue: IssueDetail }) {
             {t('launch.contextHint')}
           </Text>
         )}
-        <Text muted size="xs">
-          {t('launch.settingsHint')}
-        </Text>
       </Stack>
   )
 }
@@ -1760,60 +1868,56 @@ function IssueView({ issue }: { issue: IssueDetail }) {
   const toggleSheet = (next: AgentSheet) => set(agentSheet, sheet === next ? null : next)
   return (
     <Stack gap="md">
-      {/* Header: back, number and tracker on the left; status, reload and Redmine on the right. */}
-      <Row justify="between" align="center" gap="xs">
-        <Row gap="xs" align="center">
-          <Button variant="outline" size="xs" onPress={closeIssue}>
-            {t('issue.back')}
-          </Button>
-          <Text size="sm" weight="semibold" tone="accent">{`#${issue.id}`}</Text>
-          <Text size="xs" muted truncate>
-            {issue.tracker}
-          </Text>
+      {/* Header: back and number, reload and Redmine; tracker and project below, small. The status is
+          the select in the card. */}
+      <Stack gap="none">
+        <Row justify="between" align="center" gap="xs">
+          <Row gap="xs" align="center">
+            <Button variant="ghost" size="xs" onPress={closeIssue}>
+              {t('issue.back')}
+            </Button>
+            <Text size="sm" weight="semibold" tone="accent">{`#${issue.id}`}</Text>
+          </Row>
+          <Row gap="none" align="center">
+            <IconButton icon="refresh" size="sm" variant="ghost" label={t('header.reload')} onPress={() => openIssue(issue.id)} />
+            <IconButton
+              icon="open-external"
+              size="sm"
+              variant="ghost"
+              label={t('issue.openInRedmine')}
+              onPress={() => shell.openExternal(issue.url)}
+            />
+          </Row>
         </Row>
-        <Row gap="none" align="center">
-          <Badge tone={statusTone(issue.status)}>{issue.status}</Badge>
-          <IconButton icon="refresh" size="sm" variant="ghost" label={t('header.reload')} onPress={() => openIssue(issue.id)} />
-          <IconButton
-            icon="open-external"
-            size="sm"
-            variant="ghost"
-            label={t('issue.openInRedmine')}
-            onPress={() => shell.openExternal(issue.url)}
-          />
-        </Row>
-      </Row>
+        <Text size="xs" muted truncate>
+          {`${issue.tracker} · ${issue.project}`}
+        </Text>
+      </Stack>
 
-      {/* The task card: title, when it changed, its fields and progress. */}
+      {/* The task card: title, who and when, an unusual priority, progress and the status. */}
       <Box border radius="md" background="card" padding="sm" direction="column" gap="sm">
-        <Stack gap="none">
+        <Stack gap="xs">
           <Text size="sm" weight="semibold">
             {issue.subject}
           </Text>
-          <Text muted size="xs">
-            {`${t('issue.updated')} `}
+          <Text muted size="xs" truncate>
+            {`${issue.assignee ?? t('issue.unassigned')} · ${t('issue.updated')} `}
             <RelativeTime at={Date.parse(issue.updatedOn) || Date.now()} />
           </Text>
         </Stack>
         <Stack gap="xs">
-          <DetailRow label={t('issue.project')}>
-            <Text size="xs" truncate>
-              {issue.project}
-            </Text>
-          </DetailRow>
-          <DetailRow label={t('issue.assignee')}>
-            <Text size="xs" truncate>
-              {issue.assignee ?? t('issue.unassigned')}
-            </Text>
-          </DetailRow>
-          <DetailRow label={t('issue.priority')}>
-            {urgent ? <Badge tone="warning">{issue.priority}</Badge> : <Text size="xs">{issue.priority}</Text>}
-          </DetailRow>
+          {NORMAL_PRIORITY.test(issue.priority) ? null : (
+            <DetailRow label={t('issue.priority')}>
+              {urgent ? <Badge tone="warning">{issue.priority}</Badge> : <Text size="xs">{issue.priority}</Text>}
+            </DetailRow>
+          )}
           <DetailRow label={t('issue.done')}>
-            <Stack gap="xs">
-              <Text size="xs">{`${issue.doneRatio}%`}</Text>
-              <Progress label={t('issue.done')} labelHidden value={issue.doneRatio} />
-            </Stack>
+            <Row gap="sm" align="center">
+              <Box grow>
+                <Progress label={t('issue.done')} labelHidden value={issue.doneRatio} />
+              </Box>
+              <Text size="xs" muted>{`${issue.doneRatio}%`}</Text>
+            </Row>
           </DetailRow>
         </Stack>
         {read(statuses).length > 0 ? (
@@ -1832,15 +1936,18 @@ function IssueView({ issue }: { issue: IssueDetail }) {
         isWorkspaceTask ? (
           <Row justify="between" align="center" gap="xs">
             <Badge tone="success">{t('issue.isWorkspaceTask')}</Badge>
-            <Row gap="xs" align="center">
+            <Row gap="none" align="center">
               {read(renameAvailable) === true ? (
-                <Button size="xs" variant="outline" icon="edit" disabled={disabled} onPress={() => renameWorkspace(issue)}>
-                  {t('issue.renameWorkspace')}
-                </Button>
+                <IconButton
+                  size="sm"
+                  variant="ghost"
+                  icon="edit"
+                  label={t('issue.renameWorkspace')}
+                  disabled={disabled}
+                  onPress={() => renameWorkspace(issue)}
+                />
               ) : null}
-              <Button size="xs" variant="ghost" onPress={() => assignIssue(null)}>
-                {t('issue.unassign')}
-              </Button>
+              <IconButton size="sm" variant="ghost" icon="close" label={t('issue.unassign')} onPress={() => assignIssue(null)} />
             </Row>
           </Row>
         ) : (
@@ -1861,10 +1968,10 @@ function IssueView({ issue }: { issue: IssueDetail }) {
       {/* The agent actions: two buttons, each opening its form as a sheet underneath. */}
       <Stack gap="sm">
         <Grid columns={2} gap="sm">
-          <Button variant="solid" icon="play" onPress={() => toggleSheet('launch')}>
+          <Button size="sm" variant="solid" icon="play" onPress={() => toggleSheet('launch')}>
             {t('agent.launch')}
           </Button>
-          <Button variant="outline" icon="terminal" onPress={() => toggleSheet('send')}>
+          <Button size="sm" variant="outline" icon="terminal" onPress={() => toggleSheet('send')}>
             {t('agent.send')}
           </Button>
         </Grid>
@@ -2042,65 +2149,89 @@ const AGENT_ROW_ICON: Record<TaskAgent['state'], AgentState> = {
   done: 'done'
 }
 
-/** One agent: state icon and terminal title, then kind, state and time in it, and "Show" when Orca can focus it. */
+/**
+ * One agent, like Orca's sidebar: state icon, terminal title and time in that state on the first
+ * line; kind and state below, small; the terminal button on the right when Orca can focus it.
+ */
 function AgentRow({ agent }: { agent: TaskAgent }) {
   const support = read(agentActions)
   const terminalId = agent.terminalId
   const icon = AGENT_ROW_ICON[agent.state]
+  const state = t(AGENT_ROW_LABEL[agent.state])
   return (
     <Row justify="between" align="center" gap="xs">
-      <Row gap="xs" align="center">
+      <Row gap="xs" align="start">
         <AgentStatusIcon state={icon} />
         <Stack gap="none">
           <Text size="xs" weight="medium" truncate>
             {agent.title ?? agent.agent ?? t('agents.unknown')}
           </Text>
-          <Row gap="xs" align="center">
-            {agent.agent ? (
-              <Text size="xs" muted truncate>
-                {agent.agent}
-              </Text>
-            ) : null}
-            <Text size="xs" tone={icon === 'permission' ? 'warning' : undefined} muted={icon !== 'permission'}>
-              {t(AGENT_ROW_LABEL[agent.state])}
-            </Text>
-            <RelativeTime at={agent.stateStartedAt} format="duration" muted />
-          </Row>
+          <Text size="xs" tone={icon === 'permission' ? 'warning' : undefined} muted={icon !== 'permission'} truncate>
+            {agent.agent ? `${agent.agent} · ${state}` : state}
+          </Text>
         </Stack>
       </Row>
-      {support.show && terminalId ? (
-        <Button size="xs" variant="outline" icon="terminal" disabled={read(busy)} onPress={() => showAgent(terminalId)}>
-          {t('agents.show')}
-        </Button>
-      ) : null}
+      <Row gap="xs" align="center">
+        <RelativeTime at={agent.stateStartedAt} format="duration" muted />
+        {support.show && terminalId ? (
+          <IconButton
+            size="sm"
+            variant="ghost"
+            icon="terminal"
+            label={t('agents.show')}
+            disabled={read(busy)}
+            onPress={() => showAgent(terminalId)}
+          />
+        ) : null}
+      </Row>
     </Row>
   )
 }
 
-/** Agents per workspace linked to the task; hidden while there are none to show. */
+/** The agents of one workspace, or a line saying it has none. */
+function WorkspaceAgents({ workspace }: { workspace: TaskWorkspaceAgents }) {
+  if (workspace.agents.length === 0) {
+    return (
+      <Text muted size="xs">
+        {t('agents.none')}
+      </Text>
+    )
+  }
+  return (
+    <Stack gap="xs">
+      {workspace.agents.map((agent, index) => (
+        <AgentRow key={agent.terminalId ?? `${workspace.key}-${index}`} agent={agent} />
+      ))}
+    </Stack>
+  )
+}
+
+/**
+ * Agents of the workspaces linked to the task, in one card; hidden while there are none to show.
+ * The workspace name heads its agents only when there are several workspaces.
+ */
 function AgentsSection() {
   const workspaces = read(taskAgents)
   if (workspaces.length === 0) return null
   const total = workspaces.reduce((sum, w) => sum + w.agents.length, 0)
+  const several = workspaces.length > 1
   return (
-    <Stack gap="sm">
+    <Stack gap="xs">
       <SectionHeader title={t('agents.section')} count={total} />
-      {workspaces.map((workspace) => (
-        <Box key={workspace.key} border radius="md" background="card" padding="sm" direction="column" gap="xs">
-          <Text size="xs" weight="semibold" truncate>
-            {workspace.name}
-          </Text>
-          {workspace.agents.length === 0 ? (
-            <Text muted size="xs">
-              {t('agents.none')}
-            </Text>
+      <Box border radius="md" background="card" padding="sm" direction="column" gap="sm">
+        {workspaces.map((workspace) =>
+          several ? (
+            <Stack key={workspace.key} gap="xs">
+              <Text size="xs" muted truncate>
+                {workspace.name}
+              </Text>
+              <WorkspaceAgents workspace={workspace} />
+            </Stack>
           ) : (
-            workspace.agents.map((agent, index) => (
-              <AgentRow key={agent.terminalId ?? `${workspace.key}-${index}`} agent={agent} />
-            ))
-          )}
-        </Box>
-      ))}
+            <WorkspaceAgents key={workspace.key} workspace={workspace} />
+          )
+        )}
+      </Box>
     </Stack>
   )
 }

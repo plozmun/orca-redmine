@@ -264,43 +264,42 @@ export function clearOrcaCache(): void {
   cache = null
 }
 
-/** What the task list shows about a linked workspace's agent. */
-export type AgentState = 'working' | 'permission' | 'done'
+/**
+ * What the task list shows about a linked workspace's agent: working, needing the person, done and
+ * not yet seen, or idle (done and seen, or terminals open with no news).
+ */
+export type AgentState = 'working' | 'permission' | 'done' | 'idle'
 
-const AGENT_STATE_RANK: Record<AgentState, number> = { permission: 3, working: 2, done: 1 }
+const AGENT_STATE_RANK: Record<AgentState, number> = { permission: 4, working: 3, done: 2, idle: 1 }
 
-/** The badge a workspace status earns: working, waiting for permission, or done and not yet seen. */
+/** What a workspace status says, before asking for its agents; null when it has no terminals. */
 function agentStateOf(status: HostWorkspaceStatus | undefined): AgentState | null {
-  if (!status) return null
+  if (!status || status.state === 'inactive') return null
   if (status.state === 'working' || status.state === 'permission') return status.state
-  return status.state === 'done' && status.unread ? 'done' : null
+  return status.state === 'done' && status.unread ? 'done' : 'idle'
 }
 
-/** Where a linked task's badge comes from: its state and the workspace (`workspace.list` id) showing it. */
+/** A linked workspace that may hold an agent: its task, `workspace.list` id and status state. */
 export interface TaskAgentSource {
-  state: AgentState
+  issueId: number
   workspaceId: string
+  state: AgentState
 }
 
 /**
- * Agent state per linked task (by task number), from `workspace.list { includeStatus: true }` and the
- * link store, with the workspace it comes from. A task linked to several workspaces shows the one
- * that most needs the person: permission, then working, then done.
+ * The linked workspaces worth asking for agents, from `workspace.list { includeStatus: true }` and
+ * the link store: those with terminals open. A workspace without status (an older Orca) is left out.
  */
 export function agentSourcesFor(
   rows: readonly HostWorkspaceRow[],
   links: Readonly<Record<string, { id: number }>>
-): Record<string, TaskAgentSource> {
-  const sources: Record<string, TaskAgentSource> = {}
+): TaskAgentSource[] {
+  const sources: TaskAgentSource[] = []
   for (const row of rows) {
     const key = keyFromHostId(row.id)
     const issue = key ? links[key] : undefined
     const state = agentStateOf(row.status)
-    if (!issue || !state) continue
-    const current = sources[String(issue.id)]
-    if (!current || AGENT_STATE_RANK[state] > AGENT_STATE_RANK[current.state]) {
-      sources[String(issue.id)] = { state, workspaceId: row.id }
-    }
+    if (issue && state) sources.push({ issueId: issue.id, workspaceId: row.id, state })
   }
   return sources
 }
@@ -321,27 +320,42 @@ export interface ListedAgent {
   stateStartedAt: number
 }
 
-/** `blocked` and `waiting` both mean the agent needs the person: the workspace's `permission`. */
-function badgeStateOf(state: ListedAgent['state']): AgentState {
-  return state === 'blocked' || state === 'waiting' ? 'permission' : state
+/**
+ * An agent's state in the list: `blocked` and `waiting` both need the person; `done` is news only
+ * while its workspace is unread, idle after.
+ */
+function badgeStateOf(state: ListedAgent['state'], workspace: AgentState): AgentState {
+  if (state === 'blocked' || state === 'waiting') return 'permission'
+  if (state === 'done') return workspace === 'done' ? 'done' : 'idle'
+  return state
 }
 
 /**
- * The badge of a workspace in `state`: the agent in that same state that entered it last, else the
- * one that most needs the person. Without agents (an Orca without `agents.list`), only the state.
+ * The badge of one workspace: its agent that most needs the person, the newest on a tie. Without
+ * listed agents (an Orca without `agents.list`, or an agent it does not detect), the workspace
+ * state alone, and nothing when that only says terminals are open.
  */
-export function agentBadgeFor(state: AgentState, agents: readonly ListedAgent[] | null): TaskAgentBadge {
-  const ranked = [...(agents ?? [])].sort(
-    (a, b) =>
-      Number(badgeStateOf(b.state) === state) - Number(badgeStateOf(a.state) === state) ||
-      AGENT_STATE_RANK[badgeStateOf(b.state)] - AGENT_STATE_RANK[badgeStateOf(a.state)] ||
-      b.stateStartedAt - a.stateStartedAt
-  )
+export function agentBadgeFor(workspace: AgentState, agents: readonly ListedAgent[] | null): TaskAgentBadge | null {
+  const ranked = (agents ?? [])
+    .map((a) => ({ ...a, badge: badgeStateOf(a.state, workspace) }))
+    .sort((a, b) => AGENT_STATE_RANK[b.badge] - AGENT_STATE_RANK[a.badge] || b.stateStartedAt - a.stateStartedAt)
   const chosen = ranked[0]
-  if (!chosen) return { state, agent: null, since: null }
-  return {
-    state,
-    agent: chosen.agent,
-    since: badgeStateOf(chosen.state) === state ? chosen.stateStartedAt : null
+  if (!chosen) return workspace === 'idle' ? null : { state: workspace, agent: null, since: null }
+  return { state: chosen.badge, agent: chosen.agent, since: chosen.stateStartedAt }
+}
+
+/** Of several badges for one task (several linked workspaces), the one that most needs the person. */
+export function strongestBadge(badges: readonly (TaskAgentBadge | null)[]): TaskAgentBadge | null {
+  let best: TaskAgentBadge | null = null
+  for (const badge of badges) {
+    if (!badge) continue
+    if (
+      !best ||
+      AGENT_STATE_RANK[badge.state] > AGENT_STATE_RANK[best.state] ||
+      (AGENT_STATE_RANK[badge.state] === AGENT_STATE_RANK[best.state] && (badge.since ?? 0) > (best.since ?? 0))
+    ) {
+      best = badge
+    }
   }
+  return best
 }

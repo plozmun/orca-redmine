@@ -754,6 +754,24 @@ test('agent states of linked tasks come from workspace.list with status', async 
   assert.deepEqual(listing.callsOf('agents.list'), [{ workspaceId: 'identity:wt-1' }])
   await withAgents.deactivate()
 
+  // A workspace already seen, with its agent done: the agent still shows, idle.
+  const quiet = mockHost({
+    capabilities: ['workspace:read', 'agent:read', 'storage:own'],
+    storage: { 'links.issueByWorkspace': { 'wt-1': { id: 4077, subject: 'Pay' } } },
+    results: {
+      'workspace.list': {
+        workspaces: [
+          { id: 'identity:wt-1', kind: 'worktree', name: 'pay', path: '/p', branch: 'b', hostId: 'local', status: { state: 'done', unread: false, terminalCount: 1, lastActivityAt: 1 } }
+        ],
+        truncated: false
+      },
+      'agents.list': { agents: [{ terminalId: 't1', title: 'Claude Code', agent: 'claude', state: 'done', stateStartedAt: 300 }] }
+    }
+  })
+  const idle = await mountWorker(main, { host: quiet })
+  assert.deepEqual(await idle.request('redmine.agentStates'), { '4077': { state: 'idle', agent: 'claude', since: 300 } })
+  await idle.deactivate()
+
   // A host that refuses the call: nothing to show, and no error for the panel.
   const refused = await mountWorker(main, { host: mockHost({ capabilities: [] }) })
   assert.deepEqual(await refused.request('redmine.agentStates'), {})

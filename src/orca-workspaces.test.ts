@@ -2,6 +2,7 @@ import { assert, test } from 'orca/testing'
 import {
   agentBadgeFor,
   agentSourcesFor,
+  strongestBadge,
   describeWorktree,
   findWorkspaceId,
   findWorkspaceRow,
@@ -141,36 +142,59 @@ test('mappings under CLI project ids are copied to the host ids of their reposit
   assert.equal(migrateProjectKeys({ 'repo-kyb': 'kyb' }, hostIds, cli), null)
 })
 
-test('agent states: what needs the person wins, and done only until it is seen', () => {
+test('agent sources: every linked workspace with terminals open, with what its status says', () => {
   const links = { 'wt2:local:aaa': { id: 4077 }, 'wt2:local:bbb': { id: 4077 }, 'wt2:local:ccc': { id: 4081 } }
   const withStatus: HostWorkspaceRow[] = [
     { ...rows17[0], status: { state: 'working', unread: false } },
     { ...rows17[1], status: { state: 'permission', unread: true } },
     { ...rows17[2], status: { state: 'done', unread: true } }
   ]
-  assert.deepEqual(agentSourcesFor(withStatus, links), {
-    '4077': { state: 'permission', workspaceId: rows17[1].id },
-    '4081': { state: 'done', workspaceId: rows17[2].id }
-  })
-  const seen: HostWorkspaceRow[] = [{ ...rows17[2], status: { state: 'done', unread: false } }, { ...rows17[0], status: { state: 'inactive', unread: false } }]
-  assert.deepEqual(agentSourcesFor(seen, links), {})
-  assert.deepEqual(agentSourcesFor([{ ...rows17[0], status: { state: 'working', unread: false } }], {}), {})
+  assert.deepEqual(agentSourcesFor(withStatus, links), [
+    { issueId: 4077, workspaceId: rows17[0].id, state: 'working' },
+    { issueId: 4077, workspaceId: rows17[1].id, state: 'permission' },
+    { issueId: 4081, workspaceId: rows17[2].id, state: 'done' }
+  ])
+  // Done and seen, or terminals open without news: idle, still asked for its agents.
+  const quiet: HostWorkspaceRow[] = [
+    { ...rows17[2], status: { state: 'done', unread: false } },
+    { ...rows17[1], status: { state: 'active', unread: false } },
+    { ...rows17[0], status: { state: 'inactive', unread: false } }
+  ]
+  assert.deepEqual(agentSourcesFor(quiet, links), [
+    { issueId: 4081, workspaceId: rows17[2].id, state: 'idle' },
+    { issueId: 4077, workspaceId: rows17[1].id, state: 'idle' }
+  ])
+  // Not linked, or no status (an older Orca): nothing.
+  assert.deepEqual(agentSourcesFor([{ ...rows17[0], status: { state: 'working', unread: false } }], {}), [])
+  assert.deepEqual(agentSourcesFor([rows17[0]], links), [])
 })
 
-test('agent badge: the agent in the workspace state, newest first, with its kind and time', () => {
+test('agent badge: the agent that most needs the person, newest first, with its kind and time', () => {
   const agents = [
     { agent: 'codex', state: 'done' as const, stateStartedAt: 10 },
     { agent: 'claude', state: 'working' as const, stateStartedAt: 20 },
     { agent: 'opencode', state: 'working' as const, stateStartedAt: 30 },
     { agent: 'gemini', state: 'waiting' as const, stateStartedAt: 5 }
   ]
-  assert.deepEqual(agentBadgeFor('working', agents), { state: 'working', agent: 'opencode', since: 30 })
-  // `blocked` and `waiting` are the workspace's `permission`.
-  assert.deepEqual(agentBadgeFor('permission', agents), { state: 'permission', agent: 'gemini', since: 5 })
-  assert.deepEqual(agentBadgeFor('done', agents), { state: 'done', agent: 'codex', since: 10 })
-  // No agent in that state: the one that most needs the person, without a time that is not the state's.
-  assert.deepEqual(agentBadgeFor('done', agents.slice(1)), { state: 'done', agent: 'gemini', since: null })
-  // An Orca without `agents.list`, or none listed: only the state.
+  // `blocked` and `waiting` need the person, whatever the workspace status says.
+  assert.deepEqual(agentBadgeFor('working', agents), { state: 'permission', agent: 'gemini', since: 5 })
+  assert.deepEqual(agentBadgeFor('idle', agents), { state: 'permission', agent: 'gemini', since: 5 })
+  assert.deepEqual(agentBadgeFor('working', agents.slice(0, 3)), { state: 'working', agent: 'opencode', since: 30 })
+  // Done is news while the workspace is unread, idle once seen: the agent still shows.
+  assert.deepEqual(agentBadgeFor('done', agents.slice(0, 1)), { state: 'done', agent: 'codex', since: 10 })
+  assert.deepEqual(agentBadgeFor('idle', agents.slice(0, 1)), { state: 'idle', agent: 'codex', since: 10 })
+  // No listed agents: the workspace state alone, and nothing when it only has terminals open.
   assert.deepEqual(agentBadgeFor('working', null), { state: 'working', agent: null, since: null })
-  assert.deepEqual(agentBadgeFor('working', []), { state: 'working', agent: null, since: null })
+  assert.deepEqual(agentBadgeFor('done', []), { state: 'done', agent: null, since: null })
+  assert.equal(agentBadgeFor('idle', null), null)
+  assert.equal(agentBadgeFor('idle', []), null)
+})
+
+test('strongest badge: of the workspaces of a task, the one that most needs the person, then the newest', () => {
+  const idle = { state: 'idle' as const, agent: 'claude', since: 50 }
+  const working = { state: 'working' as const, agent: 'codex', since: 10 }
+  const newer = { state: 'working' as const, agent: 'opencode', since: 20 }
+  assert.deepEqual(strongestBadge([idle, null, working, newer]), newer)
+  assert.deepEqual(strongestBadge([idle, null]), idle)
+  assert.equal(strongestBadge([null]), null)
 })

@@ -1229,9 +1229,14 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('redmine.openWorkspaceSupport', async () => ({ available: canOpenWorkspace(orca) }))
 
   // "Go to workspace": shows the workspace linked to the task, as clicking it in Orca's sidebar does.
-  orca.panels.handle('redmine.openWorkspace', async ({ issueId }) => {
+  orca.panels.handle('redmine.openWorkspace', async ({ issueId, workspaceKey }) => {
     if (!canOpenWorkspace(orca)) throw new RedmineError('unknown_method', 'workspace.open')
-    const key = await linkedKeyForTask(orca, issueId)
+    let key: string | null
+    if (workspaceKey === undefined) key = await linkedKeyForTask(orca, issueId)
+    else {
+      const links = await readMap<AssignedIssue>(orca, ISSUE_BY_WORKSPACE)
+      key = links[workspaceKey]?.id === issueId ? workspaceKey : null
+    }
     if (!key) throw new RedmineError('workspace_not_listed', `no workspace linked to #${issueId}`)
     const answer = (await orca.host.call('workspace.open', { workspaceId: `identity:${key}` })) as { opened: boolean }
     orca.log(`openWorkspace #${issueId} -> ${key}`)

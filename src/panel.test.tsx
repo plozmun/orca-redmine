@@ -1143,6 +1143,46 @@ test('go to workspace stays hidden for the focused workspace and when this Orca 
   await view.unmount()
 })
 
+test('an agent without a terminal offers its own workspace, unless it is focused or cannot be opened', async () => {
+  const chat = { terminalId: null, title: 'Chat', agent: 'claude', state: 'working', stateStartedAt: Date.now() }
+  const open = async (available: boolean, asked: unknown[]) => {
+    const view = await mount(panel, {
+      host: connectedHost([], {
+        'redmine.openWorkspaceSupport': (() => ({ available })) as never,
+        'redmine.taskAgents': (() => ({
+          workspaces: [
+            { key: 'wt-a', name: '4077-checkout', agents: [chat] },
+            { key: 'wt-b', name: '4077-api', agents: [chat] }
+          ]
+        })) as never,
+        'redmine.openWorkspace': ((input: unknown) => {
+          asked.push(input)
+          return { opened: true }
+        }) as never
+      }),
+      locale: 'en'
+    })
+    await view.emit('workspace.changed', ws('shop-a'))
+    await view.press({ type: 'ListItem' })
+    await view.settled()
+    assert.ok(drawn(view, '4077-api'))
+    return view
+  }
+
+  const asked: unknown[] = []
+  let view = await open(true, asked)
+  // wt-a is the focused workspace: only wt-b's agent offers the jump.
+  assert.equal(view.findAll({ label: 'Go to workspace' }).length, 1)
+  await view.press({ label: 'Go to workspace' })
+  assert.deepEqual(asked, [{ issueId: 4077, workspaceKey: 'wt-b' }])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+
+  view = await open(false, [])
+  assert.equal(view.findAll({ label: 'Go to workspace' }).length, 0)
+  await view.unmount()
+})
+
 test('go to workspace shows the workspace of an agent follow-up', async () => {
   const asked: { issueId: number }[] = []
   const view = await mount(panel, {
@@ -1158,6 +1198,7 @@ test('go to workspace shows the workspace of an agent follow-up', async () => {
   })
   await openFollowups(view)
   assert.ok(followupShown(view, 'Agent finished on #4077'))
+  assert.equal(view.find({ type: 'Button', text: 'Change status' })?.props.tone, 'success')
   await view.press({ label: 'Go to workspace' })
   assert.deepEqual(asked, [{ issueId: 4077 }])
   assert.deepEqual(view.errors, [])

@@ -115,8 +115,11 @@ declare module 'orca' {
     'redmine.resumeAgent': { input: { followupId: string }; output: { terminalId: string; started: boolean } }
     /** Whether this Orca can show a workspace (`workspace.open`) with the capability granted; the panel hides the action when it cannot. */
     'redmine.openWorkspaceSupport': { output: { available: boolean } }
-    /** Shows the workspace linked to the task in Orca (its `identity:<key>`). */
-    'redmine.openWorkspace': { input: { issueId: number }; output: { opened: boolean } }
+    /**
+     * Shows a workspace linked to the task in Orca (its `identity:<key>`): the one `workspaceKey`
+     * names, refused when it is not linked to the task, or any of them when left out.
+     */
+    'redmine.openWorkspace': { input: { issueId: number; workspaceKey?: string }; output: { opened: boolean } }
   }
   interface PluginPanelEvents {
     /** After a status change, comment or time entry: open panels reload the issue. */

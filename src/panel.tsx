@@ -694,10 +694,13 @@ function otherWorkspaceKey(issueId: number): string | null {
   return found ? found[0] : null
 }
 
-/** Shows the workspace linked to the task, as clicking it in Orca's sidebar does. */
-function openWorkspace(issueId: number): Promise<void> {
+/**
+ * Shows a workspace linked to the task, as clicking it in Orca's sidebar does: the one
+ * `workspaceKey` names, or any of them when left out.
+ */
+function openWorkspace(issueId: number, workspaceKey?: string): Promise<void> {
   return run(async () => {
-    await plugin.request('redmine.openWorkspace', { issueId })
+    await plugin.request('redmine.openWorkspace', { issueId, ...(workspaceKey ? { workspaceKey } : {}) })
   })
 }
 
@@ -1050,7 +1053,14 @@ function FollowupCard({ followup, open, titled }: { followup: Followup; open: Fo
               {t('followup.resume')}
             </Button>
           ) : null}
-          <Button size="xs" variant="outline" icon="check" disabled={disabled} onPress={() => startFollowupAction(followup, 'status')}>
+          <Button
+            size="xs"
+            variant="outline"
+            tone="success"
+            icon="check"
+            disabled={disabled}
+            onPress={() => startFollowupAction(followup, 'status')}
+          >
             {t(removed ? 'followup.close' : 'followup.status')}
           </Button>
         </Row>
@@ -2151,10 +2161,12 @@ const AGENT_ROW_ICON: Record<TaskAgent['state'], AgentState> = {
 
 /**
  * One agent, like Orca's sidebar: state icon, terminal title and time in that state on the first
- * line; kind and state below, small; the terminal button on the right when Orca can focus it.
+ * line; kind and state below, small; the terminal button on the right when Orca can focus it. An
+ * agent without a terminal (a native chat) offers its workspace instead, unless it is the focused one.
  */
-function AgentRow({ agent }: { agent: TaskAgent }) {
+function AgentRow({ agent, workspaceKey }: { agent: TaskAgent; workspaceKey: string }) {
   const support = read(agentActions)
+  const issueId = read(detail)?.id
   const terminalId = agent.terminalId
   const icon = AGENT_ROW_ICON[agent.state]
   const state = t(AGENT_ROW_LABEL[agent.state])
@@ -2183,6 +2195,16 @@ function AgentRow({ agent }: { agent: TaskAgent }) {
             onPress={() => showAgent(terminalId)}
           />
         ) : null}
+        {!terminalId && issueId !== undefined && read(openWorkspaceAvailable) === true && read(located)?.workspaceKey !== workspaceKey ? (
+          <IconButton
+            size="sm"
+            variant="ghost"
+            icon="folder"
+            label={t('workspace.open')}
+            disabled={read(busy)}
+            onPress={() => openWorkspace(issueId, workspaceKey)}
+          />
+        ) : null}
       </Row>
     </Row>
   )
@@ -2200,7 +2222,7 @@ function WorkspaceAgents({ workspace }: { workspace: TaskWorkspaceAgents }) {
   return (
     <Stack gap="xs">
       {workspace.agents.map((agent, index) => (
-        <AgentRow key={agent.terminalId ?? `${workspace.key}-${index}`} agent={agent} />
+        <AgentRow key={agent.terminalId ?? `${workspace.key}-${index}`} agent={agent} workspaceKey={workspace.key} />
       ))}
     </Stack>
   )

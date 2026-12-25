@@ -6,7 +6,7 @@ An Orca plugin (`plozmun.redmine-tasks`) that brings your Redmine tasks into the
 
 ## Install
 
-Requires Orca 1.4.260 or newer. The `orca` CLI is only needed to open the panel from the status bar and, once per install, to move project mappings saved by 0.2.0 or earlier: creating workspaces, local or SSH, works without it.
+Requires Orca 1.4.277 or newer. The `orca` CLI is only needed to open the panel from the status bar and, once per install, to move project mappings saved by 0.2.0 or earlier: creating workspaces, local or SSH, works without it.
 
 - From Orca's plugin catalog: search for **Redmine** (listing: https://www.onorca.dev/plugins/plozmun/orca-redmine).
 - Or from a local clone, for development: `orca plugin dev load <path-to-clone>`.
@@ -15,7 +15,7 @@ It runs a worker with your user's access (see [Permissions](#permissions)), so O
 
 ## Features
 
-- **Redmine panel** (flag icon, right sidebar): a header with the server and your user, tiles with your open, overdue and urgent tasks, then your tasks (or everyone's), searchable by subject or `#number`, filtered by status (open by default, closed, any, or one status; the choice is kept).
+- **Redmine panel** (Redmine logo icon, right sidebar): a header with the server and your user, tiles with your open, overdue and urgent tasks, then your tasks (or everyone's), searchable by subject or `#number`, filtered by status (open by default, closed, any, or one status; the choice is kept).
 - **Task detail**: a header with the number, tracker and status; a card with the title, project, assignee, priority, done ratio (with a progress bar) and the status picker; then *Launch agent* and *Send to terminal*, each opening its form underneath; then description, history and time. Redmine's Textile (numbered lists, `h2.` headings, `!image.png!`, `<pre>`) is shown as Markdown. When the focused workspace has a task assigned, the panel opens it (also after switching workspaces); a workspace without one shows the list. *Back* lets you browse the list meanwhile.
 - **Change status**, **comment** and **log time** without leaving Orca. Time goes to today, a day of the past week, or a typed date (`YYYY-MM-DD`, never a future one).
 - **A Redmine project per Orca project**: map each Orca project (repository) once to a Redmine project, with a filter to find it among many. All its workspaces use it to filter the list. Remove it with ✕.
@@ -34,7 +34,7 @@ It runs a worker with your user's access (see [Permissions](#permissions)), so O
 - **Works without redmine-cli**: agents get the task text from the plugin. When the [`redmine` CLI](#redmine-cli) is installed, the prompt also tells the agent it can use it to update the task; when it is not, the panel suggests installing it.
 - **Command palette**: `Redmine: my open tasks`.
 - **Agent state in the list** (Orca with host API 1.7 or later): a task whose linked workspace has an agent shows it in its row, idle ones too, like Orca's sidebar (a spinner while it works, an amber dot when it needs you, a green check when done and not yet seen, a grey one when idle) with the agent's name (`claude`, `codex`, `opencode`…) and how long it has been in that state, kept current while the panel is open. The task detail lists each agent the same way.
-- **Agents of a task**: the task detail lists, per workspace linked to it (up to five, newest links first), the agents Orca reports there with their kind, terminal title, state (working, needs input, waiting for you, done) and how long they have been in it. Orca reports both `blocked` and `waiting` when the agent needs the person, so both show the warning tone; `waiting` is not treated as a finish. The list stays current while the detail is open. **Show** focuses an agent's terminal, and so its workspace, when Orca offers `terminal.focus` and you approved `workspace:write`.
+- **Agents of a task**: the task detail lists, per workspace linked to it (up to five, newest links first), the agents Orca reports there with their kind, terminal title, state (working, needs input, waiting for you, done) and how long they have been in it. Orca reports both `blocked` and `waiting` when the agent needs the person, so both show the warning tone; `waiting` is not treated as a finish. The list stays current while the detail is open. **Show** focuses an agent's terminal, and so its workspace, when Orca offers `terminal.focus` and you approved `workspace:write`. An agent without a terminal (a native chat) in another workspace offers **Go to workspace** instead.
 - **Status bar count**: the number of open tasks assigned to you, beside a flag, with the Redmine panel one press away. Amber when one is overdue, red when one has an urgent or immediate priority; hover for the counts. It refreshes every few minutes, right after the panel changes a task, and is hidden while Redmine is not connected or you turn it off in Settings. The worker therefore runs for as long as the plugin is enabled.
 - **Rename the workspace after its task** (Orca with host API 1.5 or later): when the focused workspace is linked to the open task, its detail offers *Rename workspace*, which gives it the task's name (`4077 Checkout with saved cards`, from the [template](#settings)). It keeps the task number first, so the link and the task detection survive the rename. Only that click renames anything.
 - **English and Spanish UI**, following Orca's language.
@@ -219,4 +219,4 @@ Code: [MIT](LICENSE). The images in `assets/` are an exception, see below.
 
 ## Credits
 
-The plugin icon and cover (`assets/`) use the Redmine logo by Martin Herr, released under [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) ([source](https://github.com/edavis10/redmine_logo/)). These images are shared under the same license. Redmine is a trademark of its owners; this plugin is not affiliated with the Redmine project.
+The plugin icon and cover (`assets/`), and the one-color panel icon in `orca-plugin.json` (path from [selfh.st/icons](https://selfh.st/icons/), with a margin added), use the Redmine logo by Martin Herr, released under [CC BY-SA 2.5](https://creativecommons.org/licenses/by-sa/2.5/) ([source](https://github.com/edavis10/redmine_logo/)). These images are shared under the same license. Redmine is a trademark of its owners; this plugin is not affiliated with the Redmine project.

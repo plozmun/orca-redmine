@@ -35,6 +35,14 @@ Each listed agent with a terminal SHALL offer "Show", which focuses its terminal
 - **WHEN** the user presses "Show"
 - **THEN** Orca shows `4077-checkout` with that agent's terminal focused
 
+### Requirement: Reach an agent without a terminal
+A listed agent without a terminal (a native chat) SHALL offer "Go to workspace", which shows that agent's own workspace, when `workspace.open` is available and the workspace is not the focused one.
+
+#### Scenario: Native chat in one of several workspaces
+- **GIVEN** #4077 is linked to `4077-checkout` and `4077-api`, and `4077-api` has a native chat agent
+- **WHEN** the user presses "Go to workspace" on that agent
+- **THEN** Orca shows `4077-api`
+
 ### Requirement: Waiting is a request for the person
 The task detail SHALL present an agent whose state is `waiting` as needing the person, with the same warning tone as `blocked`, and SHALL keep its own label. It SHALL NOT present `waiting` as a neutral or idle state.
 

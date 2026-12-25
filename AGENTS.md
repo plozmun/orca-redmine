@@ -46,6 +46,13 @@ Authoritative plugin docs: `orca skills get orca-plugin-authoring --references`,
 
 Larger changes are planned in `openspec/changes/<name>/` (proposal, specs, design, tasks) before coding. Changes marked **Blocked on Orca** depend on contribution points Orca has reserved but not shipped (`taskSources`, `connections`, `sidebarCards`). Do not implement them until their format appears in Orca's manifest reference. Use `openspec list`, `openspec show <change>` and `openspec validate --all --strict`.
 
+## Orca review log
+
+Last Orca version reviewed for features this plugin could use: **1.4.322** (reviewed 2026-12-25, from 1.4.290). Start the next review there: compare `docs/reference/plugin-*.md` in github.com/stablyai/orca between tag `v1.4.322` and the latest release, then update this section.
+
+- Still reserved in 1.4.322: `taskSources`, `connections`, `sidebarCards`.
+- Left out: status bar `alignment` (fixed in the manifest, needs 1.4.300), `whenHidden: "keep"` (`html` panels only), `mcpServers` (needs a way to sign in without giving agents the API key).
+
 ## Releases
 
 The version in `orca-plugin.json` and the git tag must match: version `0.2.0` → tag `v0.2.0`. Orca's indexer reads tags. A published version never changes, so do not move or reuse a tag. Bump the version, commit, tag, and push only when the maintainer asks. Listing status: https://www.onorca.dev/plugins/plozmun/orca-redmine (machine-readable in `status.json` of github.com/stablyai/orca-community-plugins).

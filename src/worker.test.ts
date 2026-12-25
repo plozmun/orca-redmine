@@ -1965,6 +1965,33 @@ test('go to workspace shows the workspace linked to the task', async () => {
   await worker.deactivate()
 })
 
+test('go to workspace shows the named workspace, only when it is linked to the task', async () => {
+  const host = mockHost({
+    ...configured,
+    capabilities: ['workspace:write', 'storage:own'],
+    storage: {
+      'links.issueByWorkspace': {
+        'wt-a': { id: 4077, subject: 'Pay' },
+        'wt-b': { id: 4077, subject: 'Pay' },
+        'wt-other': { id: 4081, subject: 'Pass' }
+      }
+    },
+    results: { 'workspace.open': { opened: true } }
+  })
+  const worker = await mountWorker(main, { host })
+  for (const workspaceKey of ['wt-a', 'wt-b']) {
+    assert.deepEqual(await worker.request('redmine.openWorkspace', { issueId: 4077, workspaceKey }), { opened: true })
+  }
+  for (const workspaceKey of ['wt-other', 'wt-unknown', '']) {
+    await assert.rejects(
+      worker.request('redmine.openWorkspace', { issueId: 4077, workspaceKey }),
+      (e: { code: string }) => e.code === 'workspace_not_listed'
+    )
+  }
+  assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'identity:wt-a' }, { workspaceId: 'identity:wt-b' }])
+  await worker.deactivate()
+})
+
 test('go to workspace says why it cannot, with codes', async () => {
   // Without the capability nothing is shown, and the host is never asked.
   let host = mockHost({

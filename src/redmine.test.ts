@@ -45,6 +45,14 @@ test('lists my open issues with the API key header', async () => {
   assert.equal(calls[0].headers['X-Redmine-API-Key'], 'KEY')
 })
 
+test('sends X-Redmine-Username only when a username is set', async () => {
+  const { calls, impl } = fakeFetch({ '/users/current.json': { body: { user: { id: 1, login: 'jsmith', firstname: 'J', lastname: 'Smith' } } } })
+  await new RedmineClient('https://redmine.test', 'KEY', impl).currentUser()
+  await new RedmineClient('https://redmine.test', 'KEY', impl, 'jsmith').currentUser()
+  assert.equal(calls[0].headers['X-Redmine-Username'], undefined)
+  assert.equal(calls[1].headers['X-Redmine-Username'], 'jsmith')
+})
+
 test('searching #123 filters by id in any status', async () => {
   const { calls, impl } = fakeFetch({ '/issues.json': { body: { issues: [], total_count: 0 } } })
   await new RedmineClient('https://redmine.test', 'KEY', impl).listIssues({ mine: false, search: '#123' })

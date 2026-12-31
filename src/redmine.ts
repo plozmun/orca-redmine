@@ -187,7 +187,9 @@ export class RedmineClient {
   constructor(
     baseUrl: string,
     private readonly apiKey: string,
-    private readonly fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike
+    private readonly fetchImpl: FetchLike = globalThis.fetch as unknown as FetchLike,
+    /** Sent as `X-Redmine-Username`, for gateways that require it next to the API key. */
+    private readonly username: string | null = null
   ) {
     this.baseUrl = normalizeBaseUrl(baseUrl)
   }
@@ -203,6 +205,7 @@ export class RedmineClient {
         method,
         headers: {
           'X-Redmine-API-Key': this.apiKey,
+          ...(this.username ? { 'X-Redmine-Username': this.username } : {}),
           Accept: 'application/json',
           ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
         },

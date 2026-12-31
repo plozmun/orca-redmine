@@ -58,6 +58,14 @@
         "placeholder": "https://redmine.example.com"
       },
       {
+        "key": "username",
+        "title": "Redmine username header",
+        "description": "Optional. Sent as X-Redmine-Username with every request, for servers or gateways that require it next to the API key. Leave empty for a standard Redmine.",
+        "type": "string",
+        "default": "",
+        "placeholder": "jsmith"
+      },
+      {
         "key": "limit",
         "title": "Tasks per page",
         "type": "integer",

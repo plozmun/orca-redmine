@@ -90,6 +90,7 @@ function hasRename(orca: OrcaWorkerApi): boolean {
 }
 
 const URL_SETTING = 'url'
+const USERNAME_SETTING = 'username'
 const LIMIT_SETTING = 'limit'
 const API_KEY = 'apiKey'
 const SEND_PROMPT_SETTING = 'sendPrompt'
@@ -124,6 +125,10 @@ function errorParts(error: unknown): { errorCode: string; errorDetail: string } 
   }
 }
 
+async function savedUsername(orca: OrcaWorkerApi): Promise<string | null> {
+  return (await stringSetting(orca, USERNAME_SETTING))?.trim() ?? null
+}
+
 async function savedUrl(orca: OrcaWorkerApi): Promise<string | null> {
   const url = await orca.settings.get(URL_SETTING)
   return typeof url === 'string' && url.trim() ? url.trim() : null
@@ -142,7 +147,7 @@ async function client(orca: OrcaWorkerApi): Promise<RedmineClient> {
   const url = await savedUrl(orca)
   const key = await orca.secrets.get(API_KEY)
   if (!url || !key) throw new RedmineError('not_configured', 'Missing Redmine URL or API key')
-  return new RedmineClient(url, key)
+  return new RedmineClient(url, key, undefined, await savedUsername(orca))
 }
 
 async function status(orca: OrcaWorkerApi): Promise<ConnectionStatus> {
@@ -150,7 +155,7 @@ async function status(orca: OrcaWorkerApi): Promise<ConnectionStatus> {
   const key = await orca.secrets.get(API_KEY)
   if (!url || !key) return { configured: false, url, user: null }
   try {
-    const user = await new RedmineClient(url, key).currentUser()
+    const user = await new RedmineClient(url, key, undefined, await savedUsername(orca)).currentUser()
     return { configured: true, url, user: { login: user.login, name: user.name } }
   } catch (error) {
     return { configured: false, url, user: null, ...errorParts(error) }
@@ -920,7 +925,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('redmine.configure', async ({ url, apiKey }) => {
     const base = normalizeBaseUrl(url)
     // Validate before saving, so a wrong key is never stored.
-    await new RedmineClient(base, apiKey.trim()).currentUser()
+    await new RedmineClient(base, apiKey.trim(), undefined, await savedUsername(orca)).currentUser()
     await orca.settings.set(URL_SETTING, base)
     await orca.secrets.set(API_KEY, apiKey.trim())
     refreshSoon()
